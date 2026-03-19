@@ -2,7 +2,10 @@ import AppKit
 import Foundation
 
 // ---------------------------------------------------------------------------
-// ConfigSheetController — programmatic preferences UI
+// ConfigSheetController — tabbed preferences UI
+// ---------------------------------------------------------------------------
+// Three tabs: Template | Colors | Font
+// Works correctly whether presented as a sheet (sheetParent set) or modally.
 // ---------------------------------------------------------------------------
 
 final class ConfigSheetController: NSWindowController {
@@ -11,31 +14,34 @@ final class ConfigSheetController: NSWindowController {
     private var templateButtons: [NSButton] = []
     private var selectedTemplate: SaverTemplate = PreferencesManager.shared.selectedTemplate
 
-    // Gradient rows
-    private var colorWells:    [NSColorWell]  = []
-    private var threshSliders: [NSSlider]     = []
-    private var threshLabels:  [NSTextField]  = []
+    // Gradient rows (4 stops)
+    private var colorWells:    [NSColorWell] = []
+    private var threshSliders: [NSSlider]    = []
+    private var threshLabels:  [NSTextField] = []
 
     // Font color
     private var fontColorWell: NSColorWell!
 
     // Font selector
-    private var filterButtons:   [NSButton]   = []
+    private var filterButtons:   [NSButton]  = []
     private var fontTableView:   NSTableView!
     private var fontScrollView:  NSScrollView!
     private var downloadButton:  NSButton!
     private var downloadSpinner: NSProgressIndicator!
+    private var statusLabel:     NSTextField!
 
     // State
-    private var currentCategory: FontCategory = PreferencesManager.shared.selectedFontCategory
+    private var currentCategory: FontCategory    = PreferencesManager.shared.selectedFontCategory
     private var filteredFonts:   [GoogleFontEntry] = []
     private var selectedFontIdx: Int = 0
 
     // -----------------------------------------------------------------------
     convenience init() {
+        // No close button — the screensaver host provides no close affordance,
+        // and having one confuses dismiss (endSheet vs orderOut).
         let w = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 540),
-            styleMask:   [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 480),
+            styleMask:   [.titled],
             backing:     .buffered,
             defer:       false)
         w.title = "Reaction Diffusion — Preferences"
@@ -51,170 +57,241 @@ final class ConfigSheetController: NSWindowController {
 
     private func buildUI() {
         guard let content = window?.contentView else { return }
-        var y: CGFloat = 500
 
-        // --- Section: Template ----------------------------------------------
-        y -= 28
-        addLabel("Template", frame: NSRect(x: 20, y: y, width: 200, height: 20),
-                 bold: true, to: content)
-        y -= 28
+        // Tab view occupies everything except a 52 pt footer for OK / Cancel
+        let tabView = NSTabView(frame: NSRect(x: 0, y: 52, width: 460, height: 420))
+        tabView.autoresizingMask = [.width, .height]
 
-        let templates: [SaverTemplate] = [.digitalClock, .analogClock]
-        var tx: CGFloat = 20
-        for tmpl in templates {
-            let btn = NSButton(frame: NSRect(x: tx, y: y, width: 130, height: 22))
-            btn.title         = tmpl.rawValue
-            btn.bezelStyle    = .rounded
+        let templateItem = NSTabViewItem(identifier: "template")
+        templateItem.label = "Template"
+        templateItem.view  = buildTemplateTab()
+        tabView.addTabViewItem(templateItem)
+
+        let colorsItem = NSTabViewItem(identifier: "colors")
+        colorsItem.label = "Colors"
+        colorsItem.view  = buildColorsTab()
+        tabView.addTabViewItem(colorsItem)
+
+        let fontItem = NSTabViewItem(identifier: "font")
+        fontItem.label = "Font"
+        fontItem.view  = buildFontTab()
+        tabView.addTabViewItem(fontItem)
+
+        content.addSubview(tabView)
+
+        // Footer separator
+        let sep = NSBox(frame: NSRect(x: 0, y: 50, width: 460, height: 1))
+        sep.boxType = .separator
+        content.addSubview(sep)
+
+        // OK / Cancel
+        let okBtn = NSButton(frame: NSRect(x: 364, y: 13, width: 80, height: 28))
+        okBtn.title          = "OK"
+        okBtn.bezelStyle     = .rounded
+        okBtn.keyEquivalent  = "\r"
+        okBtn.target = self; okBtn.action = #selector(okTapped)
+        content.addSubview(okBtn)
+
+        let cancelBtn = NSButton(frame: NSRect(x: 276, y: 13, width: 80, height: 28))
+        cancelBtn.title         = "Cancel"
+        cancelBtn.bezelStyle    = .rounded
+        cancelBtn.keyEquivalent = "\u{1b}"
+        cancelBtn.target = self; cancelBtn.action = #selector(cancelTapped)
+        content.addSubview(cancelBtn)
+    }
+
+    // -----------------------------------------------------------------------
+    // MARK: - Tab content builders
+    // -----------------------------------------------------------------------
+
+    /// Tab 1: Template selection
+    private func buildTemplateTab() -> NSView {
+        let view = NSView()
+
+        // Inner height ≈ 395 (420 tab height − ~25 tab bar).
+        // Place elements from top (y counted up from 0).
+        let innerH: CGFloat = 395
+
+        addSectionLabel("Template", y: innerH - 12 - 20, to: view)
+        addHintLabel("Choose which clock style drives the simulation.", y: innerH - 12 - 20 - 20, to: view)
+
+        let templates: [(SaverTemplate, String)] = [
+            (.digitalClock, "Digital Clock"),
+            (.analogClock,  "Analog Clock"),
+        ]
+        let btnY = innerH - 12 - 20 - 26 - 18
+        for (i, (tmpl, title)) in templates.enumerated() {
+            let btn = NSButton(frame: NSRect(x: 16 + CGFloat(i) * 160, y: btnY, width: 150, height: 26))
+            btn.title          = title
+            btn.bezelStyle     = .rounded
             btn.setButtonType(.toggle)
-            btn.state         = tmpl == selectedTemplate ? .on : .off
-            btn.tag           = templates.firstIndex(of: tmpl) ?? 0
-            btn.target        = self
-            btn.action        = #selector(templateChanged(_:))
-            content.addSubview(btn)
+            btn.state          = tmpl == selectedTemplate ? .on : .off
+            btn.tag            = i
+            btn.target         = self
+            btn.action         = #selector(templateChanged(_:))
+            view.addSubview(btn)
             templateButtons.append(btn)
-            tx += 138
         }
-        y -= 10
 
-        // --- Section: Pattern Colors ----------------------------------------
-        y -= 28
-        addLabel("Pattern Colors", frame: NSRect(x: 20, y: y, width: 200, height: 20),
-                 bold: true, to: content)
-        y -= 6
-        addLabel("Each stop: colour + threshold (0–1). Lower threshold = more of that colour.",
-                 frame: NSRect(x: 20, y: y - 14, width: 440, height: 30),
-                 bold: false, to: content)
-        y -= 30
+        // Description boxes
+        let descY = btnY - 16 - 80
+        addDescriptionBox(
+            "Digital Clock",
+            detail: "HH:MM text forms solid walls in the simulation. Patterns flow around and through the letterforms, evolving organically each minute.",
+            x: 16, y: descY, w: 200, h: 80, to: view)
+
+        addDescriptionBox(
+            "Analog Clock",
+            detail: "A centred clock face whose hands and rim modulate the feed/kill chemistry, growing distinct organic patterns near each element.",
+            x: 232, y: descY, w: 200, h: 80, to: view)
+
+        return view
+    }
+
+    /// Tab 2: Gradient color stops + clock font color
+    private func buildColorsTab() -> NSView {
+        let view = NSView()
+        let innerH: CGFloat = 395
+        var y = innerH - 12 - 20
+
+        addSectionLabel("Pattern Colors", y: y, to: view)
+        y -= 18
+        addHintLabel("Each stop maps a V-channel value to a colour. Stops must be in ascending threshold order.", y: y - 14, to: view)
+        y -= 36
 
         for i in 0..<4 {
-            y -= 32
-            // Colour well
-            let well = NSColorWell(frame: NSRect(x: 20, y: y, width: 28, height: 28))
+            y -= 36
+
+            // Color well
+            let well = NSColorWell(frame: NSRect(x: 16, y: y, width: 28, height: 28))
             well.tag = i
             well.action = #selector(colorWellChanged(_:))
             well.target = self
-            content.addSubview(well)
+            view.addSubview(well)
             colorWells.append(well)
 
-            // Label
-            addLabel("Stop \(i + 1)  threshold:", frame: NSRect(x: 56, y: y + 6, width: 130, height: 18),
-                     bold: false, to: content)
+            // Row label
+            let rowLbl = makeLabel("Stop \(i + 1)  threshold:", frame: NSRect(x: 52, y: y + 6, width: 120, height: 18))
+            view.addSubview(rowLbl)
 
             // Slider
-            let slider = NSSlider(frame: NSRect(x: 188, y: y + 4, width: 180, height: 22))
-            slider.minValue = 0; slider.maxValue = 1; slider.doubleValue = 0
-            slider.tag = i
-            slider.target = self; slider.action = #selector(sliderChanged(_:))
+            let slider = NSSlider(frame: NSRect(x: 176, y: y + 4, width: 190, height: 22))
+            slider.minValue     = 0
+            slider.maxValue     = 1
+            slider.doubleValue  = 0
+            slider.tag          = i
+            slider.target       = self
+            slider.action       = #selector(sliderChanged(_:))
             slider.isContinuous = true
-            content.addSubview(slider)
+            view.addSubview(slider)
             threshSliders.append(slider)
 
-            // Value label
-            let lbl = makeLabel("0.00", frame: NSRect(x: 374, y: y + 6, width: 50, height: 18))
-            content.addSubview(lbl)
+            // Value readout
+            let lbl = makeLabel("0.00", frame: NSRect(x: 372, y: y + 6, width: 52, height: 18))
+            lbl.alignment = .right
+            view.addSubview(lbl)
             threshLabels.append(lbl)
         }
 
-        // --- Section: Font Colour -------------------------------------------
-        y -= 40
-        addLabel("Clock Font Color", frame: NSRect(x: 20, y: y, width: 200, height: 20),
-                 bold: true, to: content)
-        y -= 34
-        let fcWell = NSColorWell(frame: NSRect(x: 20, y: y, width: 28, height: 28))
-        fcWell.action = #selector(fontColorChanged(_:)); fcWell.target = self
-        content.addSubview(fcWell)
-        fontColorWell = fcWell
-        addLabel("Select the colour used to draw the clock overlay.",
-                 frame: NSRect(x: 56, y: y + 6, width: 360, height: 18),
-                 bold: false, to: content)
-
-        // --- Section: Clock Font --------------------------------------------
-        y -= 40
-        addLabel("Clock Font", frame: NSRect(x: 20, y: y, width: 200, height: 20),
-                 bold: true, to: content)
         y -= 28
+        addSectionLabel("Clock Font Color", y: y, to: view)
+        y -= 36
 
-        // Filter buttons (segmented-style using NSButton radio group)
+        let fcWell = NSColorWell(frame: NSRect(x: 16, y: y, width: 28, height: 28))
+        fcWell.action = #selector(fontColorChanged(_:))
+        fcWell.target = self
+        view.addSubview(fcWell)
+        fontColorWell = fcWell
+
+        let fcHint = makeLabel("Colour used to draw the clock overlay on the simulation.",
+                               frame: NSRect(x: 52, y: y + 6, width: 360, height: 18))
+        view.addSubview(fcHint)
+
+        return view
+    }
+
+    /// Tab 3: Font category filter + font table + download
+    private func buildFontTab() -> NSView {
+        let view = NSView()
+        let innerH: CGFloat = 395
+        var y = innerH - 12 - 20
+
+        addSectionLabel("Clock Font", y: y, to: view)
+        y -= 18
+        addHintLabel("Select a font for the clock overlay. Fonts are downloaded on demand and cached locally.", y: y - 14, to: view)
+        y -= 38
+
+        // Category filter buttons
         let categories: [(FontCategory, String)] = [
             (.serif,     "Serif"),
             (.sansSerif, "Sans-Serif"),
             (.monospace, "Monospace"),
         ]
-        var bx: CGFloat = 20
-        for (cat, title) in categories {
-            let btn = NSButton(frame: NSRect(x: bx, y: y, width: 100, height: 22))
-            btn.title          = title
-            btn.bezelStyle     = .rounded
-            btn.setButtonType  (.toggle)
-            btn.state          = cat == currentCategory ? .on : .off
-            btn.tag            = categories.firstIndex(where: { $0.0 == cat }) ?? 0
-            btn.target         = self
-            btn.action         = #selector(filterChanged(_:))
-            content.addSubview(btn)
+        for (i, (cat, title)) in categories.enumerated() {
+            let btn = NSButton(frame: NSRect(x: 16 + CGFloat(i) * 110, y: y, width: 100, height: 26))
+            btn.title         = title
+            btn.bezelStyle    = .rounded
+            btn.setButtonType(.toggle)
+            btn.state         = cat == currentCategory ? .on : .off
+            btn.tag           = i
+            btn.target        = self
+            btn.action        = #selector(filterChanged(_:))
+            view.addSubview(btn)
             filterButtons.append(btn)
-            bx += 108
         }
+        y -= 8
 
-        y -= 4
-        // Font table
-        let tableWidth: CGFloat = 280
-        let tableHeight: CGFloat = 100
-        y -= tableHeight
+        // Font table — takes up the bulk of the space
+        let tableH: CGFloat = 180
+        y -= tableH
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("FontName"))
         column.title = "Font"
-        column.width = tableWidth - 4
+        column.width = 250
 
         fontTableView = NSTableView(frame: .zero)
         fontTableView.addTableColumn(column)
-        fontTableView.headerView = nil
-        fontTableView.delegate   = self
-        fontTableView.dataSource = self
-        fontTableView.rowHeight  = 20
+        fontTableView.headerView         = nil
+        fontTableView.delegate           = self
+        fontTableView.dataSource         = self
+        fontTableView.rowHeight          = 22
         fontTableView.allowsEmptySelection = false
-        fontTableView.target = self
-        fontTableView.action = #selector(tableRowClicked)
+        fontTableView.target             = self
+        fontTableView.action             = #selector(tableRowClicked)
 
-        fontScrollView = NSScrollView(frame: NSRect(x: 20, y: y, width: tableWidth, height: tableHeight))
-        fontScrollView.documentView      = fontTableView
+        fontScrollView = NSScrollView(frame: NSRect(x: 16, y: y, width: 270, height: tableH))
+        fontScrollView.documentView        = fontTableView
         fontScrollView.hasVerticalScroller = true
-        fontScrollView.borderType        = .bezelBorder
-        content.addSubview(fontScrollView)
+        fontScrollView.borderType          = .bezelBorder
+        view.addSubview(fontScrollView)
 
-        // Download button + spinner (right of table)
-        downloadButton = NSButton(frame: NSRect(x: 316, y: y + tableHeight - 26, width: 140, height: 22))
-        downloadButton.title        = "Download Font"
-        downloadButton.bezelStyle   = .rounded
-        downloadButton.target       = self
-        downloadButton.action       = #selector(downloadTapped)
-        content.addSubview(downloadButton)
+        // Right panel: Download button, spinner, status
+        let panelX: CGFloat = 300
 
-        downloadSpinner = NSProgressIndicator(frame: NSRect(x: 370, y: y + tableHeight - 56, width: 24, height: 24))
-        downloadSpinner.style        = .spinning
+        downloadButton = NSButton(frame: NSRect(x: panelX, y: y + tableH - 32, width: 140, height: 26))
+        downloadButton.title      = "Download Font"
+        downloadButton.bezelStyle = .rounded
+        downloadButton.target     = self
+        downloadButton.action     = #selector(downloadTapped)
+        view.addSubview(downloadButton)
+
+        downloadSpinner = NSProgressIndicator(frame: NSRect(x: panelX + 58, y: y + tableH - 66, width: 24, height: 24))
+        downloadSpinner.style                  = .spinning
         downloadSpinner.isDisplayedWhenStopped = false
-        content.addSubview(downloadSpinner)
+        view.addSubview(downloadSpinner)
 
-        // Status label
-        let statusLbl = makeLabel("", frame: NSRect(x: 316, y: y + tableHeight - 80, width: 145, height: 36))
-        statusLbl.identifier = NSUserInterfaceItemIdentifier("statusLabel")
-        statusLbl.maximumNumberOfLines = 2
-        content.addSubview(statusLbl)
+        statusLabel = makeLabel("", frame: NSRect(x: panelX, y: y + tableH - 96, width: 148, height: 38))
+        statusLabel.maximumNumberOfLines = 3
+        statusLabel.lineBreakMode        = .byWordWrapping
+        view.addSubview(statusLabel)
 
-        // --- OK / Cancel ----------------------------------------------------
-        y -= 14
-        let okBtn = NSButton(frame: NSRect(x: 380, y: y - 32, width: 80, height: 28))
-        okBtn.title       = "OK"
-        okBtn.bezelStyle  = .rounded
-        okBtn.keyEquivalent = "\r"
-        okBtn.target = self; okBtn.action = #selector(okTapped)
-        content.addSubview(okBtn)
+        // Hint below table
+        let hint2 = makeLabel("✓ = downloaded and available",
+                              frame: NSRect(x: 16, y: y - 20, width: 270, height: 16))
+        hint2.textColor = .secondaryLabelColor
+        view.addSubview(hint2)
 
-        let cancelBtn = NSButton(frame: NSRect(x: 292, y: y - 32, width: 80, height: 28))
-        cancelBtn.title       = "Cancel"
-        cancelBtn.bezelStyle  = .rounded
-        cancelBtn.keyEquivalent = "\u{1b}"
-        cancelBtn.target = self; cancelBtn.action = #selector(cancelTapped)
-        content.addSubview(cancelBtn)
+        return view
     }
 
     // -----------------------------------------------------------------------
@@ -234,7 +311,7 @@ final class ConfigSheetController: NSWindowController {
         updateTemplateButtonStates()
 
         for (i, stop) in prefs.gradientStops.enumerated() where i < 4 {
-            colorWells[i].color       = stop.color
+            colorWells[i].color          = stop.color
             threshSliders[i].doubleValue = Double(stop.threshold)
             threshLabels[i].stringValue  = String(format: "%.2f", stop.threshold)
         }
@@ -248,7 +325,7 @@ final class ConfigSheetController: NSWindowController {
     private func saveToPrefs() {
         let prefs = PreferencesManager.shared
         prefs.gradientStops = (0..<4).map { i in
-            (colorWells[i].color, Float(threshSliders[i].doubleValue))
+            (color: colorWells[i].color, threshold: Float(threshSliders[i].doubleValue))
         }
         prefs.fontColor            = fontColorWell.color
         prefs.selectedFontCategory = currentCategory
@@ -267,8 +344,8 @@ final class ConfigSheetController: NSWindowController {
         filteredFonts = curatedFonts.filter { $0.category == currentCategory }
         fontTableView.reloadData()
 
-        let prefs   = PreferencesManager.shared
-        let selIdx  = filteredFonts.firstIndex(where: { $0.displayName == prefs.selectedFontName }) ?? 0
+        let prefs  = PreferencesManager.shared
+        let selIdx = filteredFonts.firstIndex(where: { $0.displayName == prefs.selectedFontName }) ?? 0
         selectedFontIdx = selIdx
         if !filteredFonts.isEmpty {
             fontTableView.selectRowIndexes(IndexSet(integer: selIdx), byExtendingSelection: false)
@@ -282,7 +359,9 @@ final class ConfigSheetController: NSWindowController {
             downloadButton.isHidden = true; return
         }
         let entry = filteredFonts[selectedFontIdx]
-        downloadButton.isHidden = PreferencesManager.shared.isFontDownloaded(entry.displayName)
+        let downloaded = PreferencesManager.shared.isFontDownloaded(entry.displayName)
+        downloadButton.isHidden = downloaded
+        statusLabel.stringValue = downloaded ? "✓ Ready" : ""
     }
 
     private func updateFilterButtonStates() {
@@ -303,8 +382,8 @@ final class ConfigSheetController: NSWindowController {
         updateTemplateButtonStates()
     }
 
-    @objc private func colorWellChanged(_ sender: NSColorWell) {}   // live preview optional
-    @objc private func fontColorChanged(_ sender: NSColorWell)  {}
+    @objc private func colorWellChanged(_ sender: NSColorWell) {}
+    @objc private func fontColorChanged(_ sender: NSColorWell) {}
 
     @objc private func sliderChanged(_ sender: NSSlider) {
         let i = sender.tag
@@ -332,55 +411,102 @@ final class ConfigSheetController: NSWindowController {
         let entry = filteredFonts[selectedFontIdx]
         downloadButton.isEnabled = false
         downloadSpinner.startAnimation(nil)
-        setStatus("")
+        statusLabel.stringValue = "Downloading…"
 
         PreferencesManager.shared.downloadFont(entry) { [weak self] success in
-            guard let self else { return }
-            self.downloadSpinner.stopAnimation(nil)
-            self.downloadButton.isEnabled = true
-            if success {
-                self.downloadButton.isHidden = true
-                self.setStatus("Downloaded ✓")
-                // Register immediately so it's usable
-            } else {
-                self.setStatus("Download failed. Check internet connection.")
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.downloadSpinner.stopAnimation(nil)
+                self.downloadButton.isEnabled = true
+                if success {
+                    self.downloadButton.isHidden = true
+                    self.statusLabel.stringValue = "✓ Downloaded"
+                    self.fontTableView.reloadData()
+                } else {
+                    self.statusLabel.stringValue = "Download failed.\nCheck internet."
+                }
             }
         }
     }
 
     @objc private func okTapped() {
         saveToPrefs()
-        window?.sheetParent?.endSheet(window!)
+        dismissSheet()
     }
 
     @objc private func cancelTapped() {
-        window?.sheetParent?.endSheet(window!)
+        dismissSheet()
+    }
+
+    /// Robustly dismiss whether we were presented as a sheet or modally.
+    private func dismissSheet() {
+        guard let w = window else { return }
+        if let parent = w.sheetParent {
+            // Standard sheet presentation (e.g. System Settings on macOS ≥ 14)
+            parent.endSheet(w)
+        } else {
+            // Fallback: modal or non-standard presentation — just hide the window
+            w.orderOut(nil)
+        }
     }
 
     // -----------------------------------------------------------------------
-    // MARK: - Helpers
+    // MARK: - View helpers
     // -----------------------------------------------------------------------
 
-    private func setStatus(_ msg: String) {
-        (window?.contentView?.viewWithTag(99) as? NSTextField)?.stringValue = msg
-    }
-
-    @discardableResult
-    private func addLabel(_ text: String, frame: NSRect, bold: Bool, to view: NSView) -> NSTextField {
-        let lbl = makeLabel(text, frame: frame)
-        if bold { lbl.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize) }
+    private func addSectionLabel(_ text: String, y: CGFloat, to view: NSView) {
+        let lbl = NSTextField(frame: NSRect(x: 16, y: y, width: 420, height: 20))
+        lbl.stringValue     = text
+        lbl.isEditable      = false
+        lbl.isBezeled       = false
+        lbl.drawsBackground = false
+        lbl.font            = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+        lbl.textColor       = .labelColor
         view.addSubview(lbl)
-        return lbl
+    }
+
+    private func addHintLabel(_ text: String, y: CGFloat, to view: NSView) {
+        let lbl = NSTextField(frame: NSRect(x: 16, y: y, width: 428, height: 28))
+        lbl.stringValue          = text
+        lbl.isEditable           = false
+        lbl.isBezeled            = false
+        lbl.drawsBackground      = false
+        lbl.font                 = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        lbl.textColor            = .secondaryLabelColor
+        lbl.maximumNumberOfLines = 2
+        lbl.lineBreakMode        = .byWordWrapping
+        view.addSubview(lbl)
+    }
+
+    private func addDescriptionBox(_ title: String, detail detailText: String,
+                                   x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
+                                   to view: NSView) {
+        let box = NSBox(frame: NSRect(x: x, y: y, width: w, height: h))
+        box.titlePosition = .atTop
+        box.title         = title
+        box.boxType       = .primary
+
+        let lbl = NSTextField(frame: NSRect(x: 4, y: 4, width: w - 28, height: h - 32))
+        lbl.stringValue          = detailText
+        lbl.isEditable           = false
+        lbl.isBezeled            = false
+        lbl.drawsBackground      = false
+        lbl.font                 = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        lbl.textColor            = .secondaryLabelColor
+        lbl.maximumNumberOfLines = 5
+        lbl.lineBreakMode        = .byWordWrapping
+        box.addSubview(lbl)
+        view.addSubview(box)
     }
 
     private func makeLabel(_ text: String, frame: NSRect) -> NSTextField {
         let lbl = NSTextField(frame: frame)
-        lbl.stringValue       = text
-        lbl.isEditable        = false
-        lbl.isBezeled         = false
-        lbl.drawsBackground   = false
-        lbl.textColor         = .labelColor
-        lbl.font              = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        lbl.stringValue     = text
+        lbl.isEditable      = false
+        lbl.isBezeled       = false
+        lbl.drawsBackground = false
+        lbl.textColor       = .labelColor
+        lbl.font            = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         return lbl
     }
 }
@@ -398,15 +524,15 @@ extension ConfigSheetController: NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView,
                    viewFor tableColumn: NSTableColumn?,
                    row: Int) -> NSView? {
-        let entry = filteredFonts[row]
-        let cell  = NSTextField(frame: .zero)
+        let entry      = filteredFonts[row]
+        let downloaded = PreferencesManager.shared.isFontDownloaded(entry.displayName)
+
+        let cell = NSTextField(frame: .zero)
         cell.isEditable      = false
         cell.isBezeled       = false
         cell.drawsBackground = false
-
-        let downloaded = PreferencesManager.shared.isFontDownloaded(entry.displayName)
-        let mark = downloaded ? " ✓" : ""
-        cell.stringValue = entry.displayName + mark
+        cell.stringValue     = entry.displayName + (downloaded ? " ✓" : "")
+        cell.font            = NSFont.systemFont(ofSize: 13)
         return cell
     }
 

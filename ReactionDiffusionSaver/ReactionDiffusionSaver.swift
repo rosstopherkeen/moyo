@@ -42,33 +42,37 @@ final class ReactionDiffusionSaver: ScreenSaverView {
         animationTimeInterval = 1.0 / 60.0
     }
 
+    // makeBackingLayer is called before bounds are valid, so we set the device
+    // here so that CAMetalLayer is ready to vend drawables as soon as the
+    // view is placed on screen.
     override func makeBackingLayer() -> CALayer {
         let ml = CAMetalLayer()
         ml.pixelFormat        = .bgra8Unorm
         ml.framebufferOnly    = false
         ml.displaySyncEnabled = true
+        ml.device             = MTLCreateSystemDefaultDevice()  // ← critical fix
         metalLayer = ml
         return ml
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        setupMetal()
         setupMouseTracking()
         PreferencesManager.shared.registerCachedFonts()
     }
 
-    private func setupMetal() {
+    // Renderer is initialised lazily inside animateOneFrame() where bounds
+    // are guaranteed to be valid (the screensaver framework only calls
+    // animateOneFrame after layout, unlike viewDidMoveToWindow).
+    private func setupRendererIfNeeded() {
         guard renderer == nil else { return }
-        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        guard let device = metalLayer.device else { return }
 
-        // Drawable size = backing pixel dimensions
-        let scale  = window?.backingScaleFactor ?? 1.0
-        let dw     = Int(bounds.width  * scale)
-        let dh     = Int(bounds.height * scale)
+        let scale = window?.backingScaleFactor ?? 1.0
+        let dw    = Int(bounds.width  * scale)
+        let dh    = Int(bounds.height * scale)
         guard dw > 0, dh > 0 else { return }
 
-        metalLayer.device      = device
         metalLayer.drawableSize = CGSize(width: dw, height: dh)
 
         renderer = Renderer(device: device,
@@ -100,7 +104,21 @@ final class ReactionDiffusionSaver: ScreenSaverView {
     }
 
     override func animateOneFrame() {
+        // Lazy renderer init — bounds are valid here
+        setupRendererIfNeeded()
         guard let renderer else { return }
+
+        // Keep drawableSize in sync with the current view size (handles
+        // window resizes and retina/non-retina transitions).
+        let scale = window?.backingScaleFactor ?? 1.0
+        let dw    = Int(bounds.width  * scale)
+        let dh    = Int(bounds.height * scale)
+        if dw > 0 && dh > 0 {
+            let needed = CGSize(width: dw, height: dh)
+            if metalLayer.drawableSize != needed {
+                metalLayer.drawableSize = needed
+            }
+        }
 
         let prefs    = PreferencesManager.shared
         let template = prefs.selectedTemplate
@@ -123,17 +141,16 @@ final class ReactionDiffusionSaver: ScreenSaverView {
                 let text = String(format: "%02d:%02d", hour, min)
 
                 if text != lastClockText {
-                    let scale    = window?.backingScaleFactor ?? 1.0
-                    let dw       = bounds.width  * scale
-                    let dh       = bounds.height * scale
-                    let fontSize = dh * 0.12
+                    let dw2      = bounds.width  * scale
+                    let dh2      = bounds.height * scale
+                    let fontSize = dh2 * 0.12
                     let font     = prefs.loadFontForClock(size: fontSize)
 
                     renderer.updateClockMask(
                         text:        text,
                         fontName:    font.fontName,
                         fontSize:    fontSize,
-                        displaySize: CGSize(width: dw, height: dh),
+                        displaySize: CGSize(width: dw2, height: dh2),
                         fontColor:   prefs.fontColor)
 
                     lastClockText = text
@@ -146,7 +163,7 @@ final class ReactionDiffusionSaver: ScreenSaverView {
         guard let drawable = metalLayer.nextDrawable() else { return }
         renderer.renderFrame(drawable:        drawable,
                              brushUV:         brushUV,
-                             displayUniforms: PreferencesManager.shared.makeDisplayUniforms())
+                             displayUniforms: prefs.makeDisplayUniforms())
     }
 
     // -----------------------------------------------------------------------
