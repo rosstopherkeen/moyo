@@ -8,8 +8,11 @@ import Foundation
 // ---------------------------------------------------------------------------
 
 enum SaverTemplate: String, CaseIterable {
-    case digitalClock = "Digital Clock"
-    case analogClock  = "Analog Clock"
+    case digitalClock      = "Digital Clock"
+    case analogClock       = "Analog Clock"
+    case tiledRD           = "Tiled Waves"
+    case cellularMembrane  = "Cellular Membrane"
+    case reactionWaves     = "Reaction Waves"
 }
 
 // ---------------------------------------------------------------------------
@@ -73,6 +76,7 @@ final class PreferencesManager {
         static let feed          = "rdFeed"
         static let kill          = "rdKill"
         static let template      = "rdTemplate"
+        static let clockVisible  = "rdClockVisible"
     }
 
     // --- Gradient: up to 4 stops, each (r, g, b, threshold) -----------------
@@ -97,6 +101,7 @@ final class PreferencesManager {
     var feed: Float { didSet { save() } }
     var kill: Float { didSet { save() } }
     var selectedTemplate: SaverTemplate { didSet { save() } }
+    var clockVisible: Bool { didSet { save() } }
 
     // -----------------------------------------------------------------------
     private init() {
@@ -120,6 +125,7 @@ final class PreferencesManager {
         feed                 = 0.034
         kill                 = 0.056
         selectedTemplate     = .digitalClock
+        clockVisible         = true
 
         load()
     }
@@ -150,6 +156,7 @@ final class PreferencesManager {
         defaults.set(Double(feed), forKey: Key.feed)
         defaults.set(Double(kill), forKey: Key.kill)
         defaults.set(selectedTemplate.rawValue, forKey: Key.template)
+        defaults.set(clockVisible, forKey: Key.clockVisible)
     }
 
     func load() {
@@ -175,6 +182,9 @@ final class PreferencesManager {
         if storedKill != 0 { kill = Float(storedKill) }
         if let tRaw = defaults.string(forKey: Key.template),
            let t = SaverTemplate(rawValue: tRaw) { selectedTemplate = t }
+        if defaults.object(forKey: Key.clockVisible) != nil {
+            clockVisible = defaults.bool(forKey: Key.clockVisible)
+        }
     }
 
     // -----------------------------------------------------------------------

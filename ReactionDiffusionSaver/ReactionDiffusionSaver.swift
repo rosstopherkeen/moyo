@@ -2,78 +2,101 @@ import ScreenSaver
 import Metal
 import QuartzCore
 import AppKit
+import CoreVideo
 import CoreText
 
 // ---------------------------------------------------------------------------
-// ReactionDiffusionSaver — main ScreenSaverView subclass
+// ReactionDiffusionSaver — ScreenSaverView driving Metal via CVDisplayLink
+//
+// Black-screen root-fix: do NOT override makeBackingLayer(). Instead add a
+// CAMetalLayer as a plain sublayer in startAnimation(). CVDisplayLink drives
+// rendering on a background thread; we hop to main for nextDrawable().
 // ---------------------------------------------------------------------------
 
 @objc(ReactionDiffusionSaver)
 final class ReactionDiffusionSaver: ScreenSaverView {
 
-    private var renderer: Renderer?
-    private var metalLayer: CAMetalLayer!
+    // Metal
+    private var metalLayer:    CAMetalLayer?
+    private var renderer:      Renderer?
+    private var displayLink:   CVDisplayLink?
 
-    // Clock
-    private var lastClockText    = ""
-    private var lastClockUpdate  = Date.distantPast  // force update on first frame
-    private var lastActiveTemplate: SaverTemplate?
-
-    // Mouse brush
-    private var brushUV          = SIMD2<Float>(-1, -1)
-    private var trackingArea:    NSTrackingArea?
+    // Clock (digital template)
+    private var lastClockText   = ""
+    private var lastClockUpdate = Date.distantPast
+    private var lastTemplate:   SaverTemplate?
 
     // Config sheet
     private var configSheetCtrl: ConfigSheetController?
 
     // -----------------------------------------------------------------------
-    // MARK: - Initialisation
+    // MARK: - Init
     // -----------------------------------------------------------------------
 
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
         wantsLayer = true
-        animationTimeInterval = 1.0 / 60.0
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         wantsLayer = true
-        animationTimeInterval = 1.0 / 60.0
     }
 
-    // makeBackingLayer is called before bounds are valid, so we set the device
-    // here so that CAMetalLayer is ready to vend drawables as soon as the
-    // view is placed on screen.
-    override func makeBackingLayer() -> CALayer {
-        let ml = CAMetalLayer()
-        ml.pixelFormat        = .bgra8Unorm
-        ml.framebufferOnly    = false
-        ml.displaySyncEnabled = true
-        ml.device             = MTLCreateSystemDefaultDevice()  // ← critical fix
-        metalLayer = ml
-        return ml
+    // -----------------------------------------------------------------------
+    // MARK: - Lifecycle
+    // -----------------------------------------------------------------------
+
+    override func startAnimation() {
+        super.startAnimation()
+        setupMetalIfNeeded()
+        startDisplayLink()
+        PreferencesManager.shared.registerCachedFonts()
+    }
+
+    override func stopAnimation() {
+        stopDisplayLink()
+        super.stopAnimation()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        setupMouseTracking()
-        PreferencesManager.shared.registerCachedFonts()
+        // Resize the metal sublayer whenever we move to a new window
+        DispatchQueue.main.async { [weak self] in
+            self?.resizeMetalLayer()
+        }
     }
 
-    // Renderer is initialised lazily inside animateOneFrame() where bounds
-    // are guaranteed to be valid (the screensaver framework only calls
-    // animateOneFrame after layout, unlike viewDidMoveToWindow).
-    private func setupRendererIfNeeded() {
-        guard renderer == nil else { return }
-        guard let device = metalLayer.device else { return }
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        resizeMetalLayer()
+    }
 
-        let scale = window?.backingScaleFactor ?? 1.0
-        let dw    = Int(bounds.width  * scale)
-        let dh    = Int(bounds.height * scale)
+    // -----------------------------------------------------------------------
+    // MARK: - Metal setup
+    // -----------------------------------------------------------------------
+
+    private func setupMetalIfNeeded() {
+        guard metalLayer == nil else { return }
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+
+        let ml = CAMetalLayer()
+        ml.device             = device
+        ml.pixelFormat        = .bgra8Unorm
+        ml.framebufferOnly    = true
+        ml.displaySyncEnabled = true
+        ml.contentsScale      = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        metalLayer = ml
+
+        // Add as sublayer — NOT as backing layer. The screensaver framework
+        // manages the view's backing layer; adding Metal as a sublayer avoids
+        // any compositing conflicts that cause a black screen.
+        layer?.addSublayer(ml)
+        resizeMetalLayer()
+
+        let dw = Int(ml.drawableSize.width)
+        let dh = Int(ml.drawableSize.height)
         guard dw > 0, dh > 0 else { return }
-
-        metalLayer.drawableSize = CGSize(width: dw, height: dh)
 
         renderer = Renderer(device: device,
                             drawableWidth:  dw,
@@ -81,112 +104,111 @@ final class ReactionDiffusionSaver: ScreenSaverView {
                             pixelFormat:    .bgra8Unorm)
     }
 
-    private func setupMouseTracking() {
-        if let existing = trackingArea { removeTrackingArea(existing) }
-        let area = NSTrackingArea(rect: bounds,
-                                  options: [.activeAlways, .mouseMoved,
-                                            .mouseEnteredAndExited, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        trackingArea = area
+    private func resizeMetalLayer() {
+        guard let ml = metalLayer, let layer else { return }
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        ml.frame           = layer.bounds
+        ml.contentsScale   = scale
+        let pw = max(Int(layer.bounds.width  * scale), 1)
+        let ph = max(Int(layer.bounds.height * scale), 1)
+        ml.drawableSize    = CGSize(width: pw, height: ph)
     }
 
     // -----------------------------------------------------------------------
-    // MARK: - Animation
+    // MARK: - CVDisplayLink
     // -----------------------------------------------------------------------
 
-    override func startAnimation() {
-        super.startAnimation()
+    private func startDisplayLink() {
+        guard displayLink == nil else { return }
+        CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+        guard let dl = displayLink else { return }
+
+        CVDisplayLinkSetOutputCallback(dl, { _, _, _, _, _, ctx -> CVReturn in
+            let saver = Unmanaged<ReactionDiffusionSaver>.fromOpaque(ctx!).takeUnretainedValue()
+            saver.renderFrame()
+            return kCVReturnSuccess
+        }, Unmanaged.passUnretained(self).toOpaque())
+
+        CVDisplayLinkStart(dl)
     }
 
-    override func stopAnimation() {
-        super.stopAnimation()
+    private func stopDisplayLink() {
+        if let dl = displayLink {
+            CVDisplayLinkStop(dl)
+            displayLink = nil
+        }
     }
 
-    override func animateOneFrame() {
-        // Lazy renderer init — bounds are valid here
-        setupRendererIfNeeded()
-        guard let renderer else { return }
+    // -----------------------------------------------------------------------
+    // MARK: - Per-frame render (called from CVDisplayLink background thread)
+    // -----------------------------------------------------------------------
 
-        // Keep drawableSize in sync with the current view size (handles
-        // window resizes and retina/non-retina transitions).
-        let scale = window?.backingScaleFactor ?? 1.0
-        let dw    = Int(bounds.width  * scale)
-        let dh    = Int(bounds.height * scale)
-        if dw > 0 && dh > 0 {
-            let needed = CGSize(width: dw, height: dh)
-            if metalLayer.drawableSize != needed {
-                metalLayer.drawableSize = needed
-            }
+    private func renderFrame() {
+        // All Metal work must happen here (background thread is fine for Metal,
+        // but CAMetalLayer.nextDrawable() must be called without holding the
+        // main thread lock — which it isn't since we're on the DL thread).
+        guard let renderer, let ml = metalLayer else { return }
+
+        // Rebuild renderer if drawable size changed (e.g. window resize)
+        let curSize = ml.drawableSize
+        if Int(curSize.width) != renderer.drawableWidth ||
+           Int(curSize.height) != renderer.drawableHeight {
+            let device = ml.device!
+            let newR = Renderer(device: device,
+                                drawableWidth:  Int(curSize.width),
+                                drawableHeight: Int(curSize.height),
+                                pixelFormat: .bgra8Unorm)
+            self.renderer = newR
+            self.lastClockText   = ""
+            self.lastClockUpdate = .distantPast
+            return
         }
 
         let prefs    = PreferencesManager.shared
         let template = prefs.selectedTemplate
 
-        // --- Re-initialise simulation if the template changed ----------------
-        if template != lastActiveTemplate {
+        // Template change → re-init simulation
+        if template != lastTemplate {
             renderer.initializeSimulation()
-            lastClockText   = ""        // force mask rebuild on next tick
+            lastClockText   = ""
             lastClockUpdate = .distantPast
-            lastActiveTemplate = template
+            lastTemplate    = template
         }
 
-        // --- Clock update (every 60 s, digital template only) ----------------
-        if template == .digitalClock {
-            let now = Date()
+        // Clock mask update (digital template, every 60 s)
+        if template == .digitalClock, prefs.clockVisible {
+            let now  = Date()
             if now.timeIntervalSince(lastClockUpdate) >= 60 {
                 let cal  = Calendar.current
-                let hour = cal.component(.hour,   from: now)
-                let min  = cal.component(.minute, from: now)
-                let text = String(format: "%02d:%02d", hour, min)
-
+                let h    = cal.component(.hour,   from: now)
+                let m    = cal.component(.minute, from: now)
+                let text = String(format: "%02d:%02d", h, m)
                 if text != lastClockText {
-                    let dw2      = bounds.width  * scale
-                    let dh2      = bounds.height * scale
-                    let fontSize = dh2 * 0.12
+                    let size     = ml.drawableSize
+                    let fontSize = size.height * 0.12
                     let font     = prefs.loadFontForClock(size: fontSize)
-
-                    renderer.updateClockMask(
-                        text:        text,
-                        fontName:    font.fontName,
-                        fontSize:    fontSize,
-                        displaySize: CGSize(width: dw2, height: dh2),
-                        fontColor:   prefs.fontColor)
-
+                    renderer.updateClockMask(text:        text,
+                                             fontName:    font.fontName,
+                                             fontSize:    fontSize,
+                                             displaySize: size,
+                                             fontColor:   prefs.fontColor)
                     lastClockText = text
                 }
                 lastClockUpdate = now
             }
         }
 
-        // --- Metal frame -----------------------------------------------------
-        guard let drawable = metalLayer.nextDrawable() else { return }
+        guard let drawable = ml.nextDrawable() else { return }
         renderer.renderFrame(drawable:        drawable,
-                             brushUV:         brushUV,
                              displayUniforms: prefs.makeDisplayUniforms())
     }
 
     // -----------------------------------------------------------------------
-    // MARK: - Mouse tracking
+    // MARK: - animateOneFrame (unused — CVDisplayLink drives rendering)
     // -----------------------------------------------------------------------
 
-    override func mouseMoved(with event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
-        // AppKit: origin bottom-left → matches GLSL UV convention, no Y flip needed
-        brushUV = SIMD2<Float>(
-            Float(loc.x / bounds.width),
-            Float(loc.y / bounds.height))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
-        brushUV = SIMD2<Float>(
-            Float(loc.x / bounds.width),
-            Float(loc.y / bounds.height))
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        brushUV = SIMD2<Float>(-1, -1)
+    override func animateOneFrame() {
+        // intentionally empty; CVDisplayLink owns the frame loop
     }
 
     // -----------------------------------------------------------------------
@@ -196,9 +218,7 @@ final class ReactionDiffusionSaver: ScreenSaverView {
     override var hasConfigureSheet: Bool { true }
 
     override var configureSheet: NSWindow? {
-        if configSheetCtrl == nil {
-            configSheetCtrl = ConfigSheetController()
-        }
+        if configSheetCtrl == nil { configSheetCtrl = ConfigSheetController() }
         return configSheetCtrl?.window
     }
 }

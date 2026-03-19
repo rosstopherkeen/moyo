@@ -24,6 +24,13 @@ struct GsUniforms {
     float2 brush;       // UV [0,1]; x < -5 = full reset; x > 0 = seed; else no-op
 };
 
+// Tiled / cellular / waves themes share a simpler uniform
+struct ThemeUniforms {
+    float time;         // seconds since launch
+    float delta;        // timestep
+    float frame;        // frame counter (for init detection)
+};
+
 struct DisplayUniforms {
     float4 color1;      // .rgb = colour, .a = threshold
     float4 color2;
@@ -321,4 +328,219 @@ kernel void gsAnalogKernel(
     }
 
     dst.write(float4(result.r, result.g, 0.0f, 1.0f), gid);
+}
+
+// ---------------------------------------------------------------------------
+// 25-tap Laplacian — shared by the three theme kernels below
+// Kernel from gists 0b28d652 / 79c15609 / 3638e09d / 7e4984f6:
+//   0    0   .25   0    0
+//   0   .25  .50  .25   0
+//  .25  .50 -4.0  .50  .25
+//   0   .25  .50  .25   0
+//   0    0   .25   0    0
+// ---------------------------------------------------------------------------
+
+static uint2 clamp2(int x, int y, uint W, uint H) {
+    return uint2(uint(clamp(x, 0, int(W)-1)), uint(clamp(y, 0, int(H)-1)));
+}
+
+static float2 laplacian25(texture2d<float, access::read> tex, uint2 gid, uint W, uint H)
+{
+    int x = int(gid.x), y = int(gid.y);
+    float2 s = float2(0.0f);
+    // weight 0.25
+    s += tex.read(clamp2(x-2, y,   W,H)).rg * 0.25f;
+    s += tex.read(clamp2(x+2, y,   W,H)).rg * 0.25f;
+    s += tex.read(clamp2(x,   y-2, W,H)).rg * 0.25f;
+    s += tex.read(clamp2(x,   y+2, W,H)).rg * 0.25f;
+    s += tex.read(clamp2(x-1, y-1, W,H)).rg * 0.25f;
+    s += tex.read(clamp2(x+1, y-1, W,H)).rg * 0.25f;
+    s += tex.read(clamp2(x-1, y+1, W,H)).rg * 0.25f;
+    s += tex.read(clamp2(x+1, y+1, W,H)).rg * 0.25f;
+    // weight 0.50
+    s += tex.read(clamp2(x-1, y,   W,H)).rg * 0.50f;
+    s += tex.read(clamp2(x+1, y,   W,H)).rg * 0.50f;
+    s += tex.read(clamp2(x,   y-1, W,H)).rg * 0.50f;
+    s += tex.read(clamp2(x,   y+1, W,H)).rg * 0.50f;
+    // centre
+    s -= tex.read(gid).rg * 4.0f;
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+// Theme — Tiled Waves  (gists 0b28d652 / 79c15609)
+// Spatially + temporally modulated feed/kill. Tiled circular-gradient init.
+// ---------------------------------------------------------------------------
+
+kernel void gsTiledKernel(
+    texture2d<float, access::read>  src [[texture(0)]],
+    texture2d<float, access::write> dst [[texture(1)]],
+    constant ThemeUniforms&         u   [[buffer(0)]],
+    uint2                           gid [[thread_position_in_grid]])
+{
+    const uint W = src.get_width();
+    const uint H = src.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+
+    if (u.frame < 3.0f) {
+        float2 p = fract(float2(gid) / float2(W, H) * 5.0f);
+        float shade = smoothstep(0.3f, 0.2f, length(p - 0.5f));
+        dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);
+        return;
+    }
+
+    float2 p   = float2(gid) / float2(W, H);
+    float2 rdv = src.read(gid).rg;
+    float2 lap = laplacian25(src, gid, W, H);
+
+    float mix1 = clamp(length(p - 0.5f) * 2.0f, 0.0f, 1.0f);
+    float feed = mix(0.056f,  0.030f + cos(u.time * 0.5f) * 0.005f, mix1);
+    float kill = mix(0.063f + sin(u.time * 0.5f) * 0.010f,
+                     0.068f + cos(u.time * 0.5f) * 0.008f, mix1);
+    float2 dAB = mix(float2(0.15f, 0.051f),
+                     float2(0.40f, 0.18f) * 0.5f + sin(u.time) * 0.01f, mix1);
+
+    float xyy = rdv.x * rdv.y * rdv.y;
+    float2 result = clamp(rdv + u.delta * float2(
+        dAB.x * lap.x - xyy + feed * (1.0f - rdv.x),
+        dAB.y * lap.y + xyy - (feed + kill) * rdv.y), 0.0f, 1.0f);
+    dst.write(float4(result.r, result.g, 0.0f, 1.0f), gid);
+}
+
+// ---------------------------------------------------------------------------
+// Theme — Cellular Membrane  (gist 3638e09d)
+// f=0.0545  k=0.062  dAB=(0.15, 0.040)
+// ---------------------------------------------------------------------------
+
+kernel void gsCellularKernel(
+    texture2d<float, access::read>  src [[texture(0)]],
+    texture2d<float, access::write> dst [[texture(1)]],
+    constant ThemeUniforms&         u   [[buffer(0)]],
+    uint2                           gid [[thread_position_in_grid]])
+{
+    const uint W = src.get_width();
+    const uint H = src.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+
+    if (u.frame < 3.0f) {
+        float2 p = fract(float2(gid) / float2(W, H) * 5.0f);
+        float shade = smoothstep(0.35f, 0.25f, length(p - 0.5f));
+        dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);
+        return;
+    }
+
+    const float f  = 0.0545f;
+    const float k  = 0.062f;
+    const float2 D = float2(0.15f, 0.040f);
+
+    float2 rdv = src.read(gid).rg;
+    float2 lap = laplacian25(src, gid, W, H);
+
+    float xyy = rdv.x * rdv.y * rdv.y;
+    float2 result = clamp(rdv + u.delta * float2(
+        D.x * lap.x - xyy + f * (1.0f - rdv.x),
+        D.y * lap.y + xyy - (f + k) * rdv.y), 0.0f, 1.0f);
+    dst.write(float4(result.r, result.g, 0.0f, 1.0f), gid);
+}
+
+// ---------------------------------------------------------------------------
+// Theme — Reaction Waves  (gist 7e4984f6) — two-layer kernel
+// step=1: layer A  step=2: layer B (reads layer A's output via texture 2)
+// ---------------------------------------------------------------------------
+
+struct WavesUniforms {
+    float time;
+    float delta;
+    float frame;
+    int   step;
+};
+
+kernel void gsWavesKernel(
+    texture2d<float, access::read>  src   [[texture(0)]],
+    texture2d<float, access::write> dst   [[texture(1)]],
+    texture2d<float, access::read>  other [[texture(2)]],
+    constant WavesUniforms&         u     [[buffer(0)]],
+    uint2                           gid   [[thread_position_in_grid]])
+{
+    const uint W = src.get_width();
+    const uint H = src.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+
+    int initFrames = (u.step == 1) ? 100 : 10;
+    if (u.frame < float(initFrames)) {
+        float2 uv2 = float2(gid) / float2(W, H) * 3.0f;
+        float2 ids = floor(uv2);
+        uv2.x += 0.5f * ids.y;
+        uv2 = fract(uv2);
+        float shade = smoothstep(0.3f, 0.2f, length(uv2 - 0.5f));
+        dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);
+        return;
+    }
+
+    float2 rdv = src.read(gid).rg;
+    float2 lap = laplacian25(src, gid, W, H);
+
+    float feed, kill;
+    float2 dAB;
+
+    if (u.step == 1) {
+        feed = 0.04567f;  kill = 0.06649f;
+        dAB  = float2(0.19685f, 0.05405f);
+    } else {
+        // Modulate by layer A's V channel
+        uint2 sc = uint2(clamp(int(gid.x), 0, int(W)-1),
+                         clamp(int(gid.y), 0, int(H)-1));
+        float shade1 = smoothstep(0.3f, 0.2f, other.read(sc).g);
+        feed = mix(0.040867f, 0.049f,   shade1);
+        kill = mix(0.081915f, 0.060f,   shade1);
+        dAB  = mix(float2(0.06685f, 0.03405f) * 0.5f,
+                   float2(0.22685f, 0.08405f), shade1);
+    }
+
+    float xyy = rdv.x * rdv.y * rdv.y;
+    float2 result = clamp(rdv + u.delta * float2(
+        dAB.x * lap.x - xyy + feed * (1.0f - rdv.x),
+        dAB.y * lap.y + xyy - (feed + kill) * rdv.y), 0.0f, 1.0f);
+    dst.write(float4(result.r, result.g, 0.0f, 1.0f), gid);
+}
+
+// ---------------------------------------------------------------------------
+// Reaction Waves display — blends both layers with triple smoothstep
+// ---------------------------------------------------------------------------
+
+fragment float4 wavesFragmentShader(
+    VertexOut                 in         [[stage_in]],
+    texture2d<float>          tA         [[texture(0)]],
+    texture2d<float>          tB         [[texture(1)]],
+    constant DisplayUniforms& du         [[buffer(0)]],
+    sampler                   texSampler [[sampler(0)]])
+{
+    float2 uv = in.texCoord;
+    float s1 = smoothstep(0.05f, 0.25f, tB.sample(texSampler, uv * 0.5f).g);
+    float s2 = smoothstep(0.05f, 0.25f, tB.sample(texSampler, uv * 0.9f).g);
+    float s3 = smoothstep(0.05f, 0.25f, tB.sample(texSampler, uv * 1.3f).g);
+    s1 = s1 * s1 * s1;
+    float value = mix(0.0f,
+                   mix(0.0f,
+                     mix(0.0f, 1.0f, 1.0f - s3) * 0.2f + 0.8f,
+                   1.0f - s2) * 0.5f + 0.5f,
+                 1.0f - s1);
+
+    float a;
+    float3 col = du.color1.rgb;
+    if (value <= du.color1.a) col = du.color1.rgb;
+    if (value > du.color1.a && value <= du.color2.a) {
+        a = (value - du.color1.a) / (du.color2.a - du.color1.a);
+        col = mix(du.color1.rgb, du.color2.rgb, a);
+    }
+    if (value > du.color2.a && value <= du.color3.a) {
+        a = (value - du.color2.a) / (du.color3.a - du.color2.a);
+        col = mix(du.color2.rgb, du.color3.rgb, a);
+    }
+    if (value > du.color3.a && value <= du.color4.a) {
+        a = (value - du.color3.a) / (du.color4.a - du.color3.a);
+        col = mix(du.color3.rgb, du.color4.rgb, a);
+    }
+    if (value > du.color4.a) col = du.color4.rgb;
+    return float4(col, 1.0f);
 }

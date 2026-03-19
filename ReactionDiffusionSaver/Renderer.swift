@@ -27,6 +27,19 @@ struct GsUniforms {
     var brush:        SIMD2<Float> = SIMD2<Float>(-1, -1)
 }
 
+struct ThemeUniforms {
+    var time:  Float
+    var delta: Float
+    var frame: Float
+}
+
+struct WavesUniforms {
+    var time:  Float
+    var delta: Float
+    var frame: Float
+    var step:  Int32
+}
+
 struct DisplayUniforms {
     var color1: SIMD4<Float>
     var color2: SIMD4<Float>
@@ -40,36 +53,55 @@ struct DisplayUniforms {
 
 final class Renderer {
 
-    let device: MTLDevice
+    let device:       MTLDevice
     let commandQueue: MTLCommandQueue
 
-    private var computePipeline:       MTLComputePipelineState!
-    private var analogComputePipeline: MTLComputePipelineState!
-    private var renderPipeline:        MTLRenderPipelineState!
+    // Compute pipelines
+    private var digitalPipeline:   MTLComputePipelineState!
+    private var analogPipeline:    MTLComputePipelineState!
+    private var tiledPipeline:     MTLComputePipelineState!
+    private var cellularPipeline:  MTLComputePipelineState!
+    private var wavesPipeline:     MTLComputePipelineState!
 
-    // Ping-pong simulation textures (.rgba32Float)
-    private var textures: [MTLTexture] = []
+    // Render pipelines
+    private var standardRenderPipeline: MTLRenderPipelineState!
+    private var wavesRenderPipeline:    MTLRenderPipelineState!
+
+    // Ping-pong textures for main simulation
+    private var texA: [MTLTexture] = []   // pair for layer A / all single-layer themes
+    private var texB: [MTLTexture] = []   // pair for Reaction Waves layer B
+
     // Clock-text wall mask (.r8Unorm)
     private(set) var maskTexture: MTLTexture!
 
-    private var pingIndex: Int = 0
+    private var pingA: Int = 0
+    private var pingB: Int = 0
 
-    let simWidth:  Int
-    let simHeight: Int
+    let drawableWidth:  Int
+    let drawableHeight: Int
+    let simWidth:       Int
+    let simHeight:      Int
 
     private var lastFrameTime: CFTimeInterval = 0
+    private var elapsedTime:   Float = 0
+    private var frameCount:    Float = 0
+
+    // Cached sampler
+    private var linearSampler: MTLSamplerState!
 
     // -----------------------------------------------------------------------
     init(device: MTLDevice, drawableWidth: Int, drawableHeight: Int, pixelFormat: MTLPixelFormat) {
-        self.device       = device
-        self.commandQueue = device.makeCommandQueue()!
-
-        // Half-resolution simulation (matches reference canvas/2)
-        simWidth  = max(drawableWidth  / 2, 1)
-        simHeight = max(drawableHeight / 2, 1)
+        self.device         = device
+        self.commandQueue   = device.makeCommandQueue()!
+        self.drawableWidth  = drawableWidth
+        self.drawableHeight = drawableHeight
+        // Run simulation at half resolution — cheaper and still beautiful
+        self.simWidth  = max(drawableWidth  / 2, 1)
+        self.simHeight = max(drawableHeight / 2, 1)
 
         buildPipelines(pixelFormat: pixelFormat)
         buildTextures()
+        buildSampler()
         initializeSimulation()
     }
 
@@ -79,280 +111,193 @@ final class Renderer {
 
     private func buildPipelines(pixelFormat: MTLPixelFormat) {
         guard let lib = device.makeDefaultLibrary() else {
-            fatalError("ReactionDiffusionSaver: could not load default Metal library")
+            fatalError("ReactionDiffusionSaver: no default Metal library")
         }
 
-        // Compute — digital (mask-based) and analog (clock-parameter-based)
-        let computeFn = lib.makeFunction(name: "gsKernel")!
-        computePipeline = try! device.makeComputePipelineState(function: computeFn)
+        func compute(_ name: String) -> MTLComputePipelineState {
+            let fn = lib.makeFunction(name: name)!
+            return try! device.makeComputePipelineState(function: fn)
+        }
+        func render(_ vert: String, _ frag: String) -> MTLRenderPipelineState {
+            let rpd = MTLRenderPipelineDescriptor()
+            rpd.vertexFunction   = lib.makeFunction(name: vert)!
+            rpd.fragmentFunction = lib.makeFunction(name: frag)!
+            rpd.colorAttachments[0].pixelFormat = pixelFormat
+            return try! device.makeRenderPipelineState(descriptor: rpd)
+        }
 
-        let analogFn = lib.makeFunction(name: "gsAnalogKernel")!
-        analogComputePipeline = try! device.makeComputePipelineState(function: analogFn)
+        digitalPipeline  = compute("gsKernel")
+        analogPipeline   = compute("gsAnalogKernel")
+        tiledPipeline    = compute("gsTiledKernel")
+        cellularPipeline = compute("gsCellularKernel")
+        wavesPipeline    = compute("gsWavesKernel")
 
-        // Render
-        let vertFn = lib.makeFunction(name: "vertexShader")!
-        let fragFn = lib.makeFunction(name: "fragmentShader")!
-        let rpd = MTLRenderPipelineDescriptor()
-        rpd.vertexFunction   = vertFn
-        rpd.fragmentFunction = fragFn
-        rpd.colorAttachments[0].pixelFormat = pixelFormat
-        renderPipeline = try! device.makeRenderPipelineState(descriptor: rpd)
+        standardRenderPipeline = render("vertexShader", "fragmentShader")
+        wavesRenderPipeline    = render("vertexShader", "wavesFragmentShader")
     }
 
-    private func makeSimTexture() -> MTLTexture {
+    private func makeSimTex(storageMode: MTLStorageMode = .private) -> MTLTexture {
         let td = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba32Float,
-            width:  simWidth,
-            height: simHeight,
-            mipmapped: false)
-        td.usage = [.shaderRead, .shaderWrite]
-        td.storageMode = .private
+            pixelFormat: .rgba32Float, width: simWidth, height: simHeight, mipmapped: false)
+        td.usage       = [.shaderRead, .shaderWrite]
+        td.storageMode = storageMode
         return device.makeTexture(descriptor: td)!
     }
 
     private func buildTextures() {
-        textures = [makeSimTexture(), makeSimTexture()]
+        texA = [makeSimTex(), makeSimTex()]
+        texB = [makeSimTex(), makeSimTex()]
 
         let md = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .r8Unorm,
-            width:  simWidth,
-            height: simHeight,
-            mipmapped: false)
-        md.usage = [.shaderRead, .shaderWrite]
+            pixelFormat: .r8Unorm, width: simWidth, height: simHeight, mipmapped: false)
+        md.usage       = [.shaderRead, .shaderWrite]
         md.storageMode = .managed
         maskTexture = device.makeTexture(descriptor: md)!
-
-        // Mask starts all-zero (no walls)
-        let zeroes = [UInt8](repeating: 0, count: simWidth * simHeight)
-        zeroes.withUnsafeBytes { ptr in
-            maskTexture.replace(
-                region: MTLRegionMake2D(0, 0, simWidth, simHeight),
-                mipmapLevel: 0,
-                withBytes: ptr.baseAddress!,
-                bytesPerRow: simWidth)
+        let zeros = [UInt8](repeating: 0, count: simWidth * simHeight)
+        zeros.withUnsafeBytes {
+            maskTexture.replace(region: MTLRegionMake2D(0,0,simWidth,simHeight),
+                                mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: simWidth)
         }
     }
 
+    private func buildSampler() {
+        let sd = MTLSamplerDescriptor()
+        sd.minFilter    = .linear
+        sd.magFilter    = .linear
+        sd.sAddressMode = .clampToEdge
+        sd.tAddressMode = .clampToEdge
+        linearSampler = device.makeSamplerState(descriptor: sd)!
+    }
+
     // -----------------------------------------------------------------------
-    // MARK: - Simulation initialisation
+    // MARK: - Simulation init
     // -----------------------------------------------------------------------
 
     func initializeSimulation() {
+        frameCount  = 0
+        elapsedTime = 0
+        lastFrameTime = 0
+        pingA = 0; pingB = 0
+
         let count  = simWidth * simHeight
         var pixels = [Float](repeating: 0, count: count * 4)
-
-        // All pixels: u=1, v=0
         for i in 0..<count {
-            pixels[i * 4 + 0] = 1.0
-            pixels[i * 4 + 1] = 0.0
-            pixels[i * 4 + 2] = 0.0
-            pixels[i * 4 + 3] = 1.0
+            pixels[i*4+0] = 1.0; pixels[i*4+3] = 1.0
         }
+        // Seed centre cluster for clock themes
+        let cx = simWidth/2; let cy = simHeight/2; let r = 6
+        for dy in -r...r { for dx in -r...r {
+            let x = cx+dx; let y = cy+dy
+            guard x>=0,x<simWidth,y>=0,y<simHeight else { continue }
+            pixels[(y*simWidth+x)*4+1] = 0.9
+        }}
 
-        // Seed a small centred cluster with v=0.9
-        let cx = simWidth  / 2
-        let cy = simHeight / 2
-        let radius = 6
-        for dy in -radius...radius {
-            for dx in -radius...radius {
-                let x = cx + dx; let y = cy + dy
-                guard x >= 0, x < simWidth, y >= 0, y < simHeight else { continue }
-                pixels[(y * simWidth + x) * 4 + 1] = 0.9
-            }
-        }
+        upload(pixels: pixels, to: texA)
+        upload(pixels: pixels, to: texB)
+    }
 
-        let region      = MTLRegionMake2D(0, 0, simWidth, simHeight)
-        let bytesPerRow = simWidth * 4 * MemoryLayout<Float>.size
-
-        // We need CPU-accessible staging textures to upload, then blit to private
-        let stagingDescriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba32Float,
-            width:  simWidth,
-            height: simHeight,
-            mipmapped: false)
-        stagingDescriptor.storageMode = .managed
-
-        for tex in textures {
-            let staging = device.makeTexture(descriptor: stagingDescriptor)!
-            pixels.withUnsafeBytes { ptr in
-                staging.replace(region: region, mipmapLevel: 0,
-                                withBytes: ptr.baseAddress!, bytesPerRow: bytesPerRow)
-            }
-            // Blit managed → private
-            let cb = commandQueue.makeCommandBuffer()!
+    private func upload(pixels: [Float], to pair: [MTLTexture]) {
+        let region = MTLRegionMake2D(0,0,simWidth,simHeight)
+        let bpr    = simWidth * 4 * MemoryLayout<Float>.size
+        let sd     = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba32Float, width: simWidth, height: simHeight, mipmapped: false)
+        sd.storageMode = .managed
+        for tex in pair {
+            let staging = device.makeTexture(descriptor: sd)!
+            pixels.withUnsafeBytes { staging.replace(region: region, mipmapLevel: 0,
+                                                     withBytes: $0.baseAddress!, bytesPerRow: bpr) }
+            let cb   = commandQueue.makeCommandBuffer()!
             let blit = cb.makeBlitCommandEncoder()!
-            blit.copy(from: staging, sourceSlice: 0, sourceLevel: 0,
-                      sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
-                      sourceSize: MTLSize(width: simWidth, height: simHeight, depth: 1),
-                      to: tex, destinationSlice: 0, destinationLevel: 0,
-                      destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-            blit.endEncoding()
-            cb.commit()
-            cb.waitUntilCompleted()
+            blit.copy(from: staging, sourceSlice:0, sourceLevel:0,
+                      sourceOrigin: .init(x:0,y:0,z:0),
+                      sourceSize: .init(width:simWidth,height:simHeight,depth:1),
+                      to: tex, destinationSlice:0, destinationLevel:0,
+                      destinationOrigin: .init(x:0,y:0,z:0))
+            blit.endEncoding(); cb.commit(); cb.waitUntilCompleted()
         }
-
-        pingIndex = 0
     }
 
     // -----------------------------------------------------------------------
-    // MARK: - Analog clock angle computation
+    // MARK: - Clock angles
     // -----------------------------------------------------------------------
 
     static func clockAngles() -> (hours: Float, minutes: Float, seconds: Float) {
-        let d   = Date()
-        let cal = Calendar.current
-        let h   = Float(cal.component(.hour,        from: d)) // 0-23
-        let m   = Float(cal.component(.minute,       from: d)) // 0-59
-        let s   = Float(cal.component(.second,       from: d)) // 0-59
-        let ns  = Float(cal.component(.nanosecond,   from: d)) / 1_000_000_000.0
-
-        let pi     = Float.pi
-        let halfPi = pi * 0.5
-
-        // Continuous (smooth) angles — same formula as gist
-        let sec = -(s + ns) / 60.0 * 2.0 * pi + halfPi
-        let min = -(m / 60.0 + s / 3600.0) * 2.0 * pi + halfPi
-        let hr  = -((h.truncatingRemainder(dividingBy: 12)) / 12.0
-                     + m / 720.0) * 2.0 * pi + halfPi
-
-        return (hours: hr, minutes: min, seconds: sec)
+        let d = Date(); let cal = Calendar.current
+        let h  = Float(cal.component(.hour,       from: d))
+        let m  = Float(cal.component(.minute,     from: d))
+        let s  = Float(cal.component(.second,     from: d))
+        let ns = Float(cal.component(.nanosecond, from: d)) / 1_000_000_000.0
+        let π  = Float.pi
+        return (
+            hours:   -((h.truncatingRemainder(dividingBy:12))/12.0 + m/720.0) * 2*π + π*0.5,
+            minutes: -(m/60.0 + s/3600.0) * 2*π + π*0.5,
+            seconds: -(s+ns)/60.0 * 2*π + π*0.5
+        )
     }
 
     // -----------------------------------------------------------------------
-    // MARK: - Clock-text wall mask
+    // MARK: - Clock mask
     // -----------------------------------------------------------------------
 
-    /// Rasterises `text` at `displaySize`, maps to sim resolution, uploads to maskTexture.
-    /// Also resets wall pixels in both ping-pong textures to the background state (u=1, v=0).
     func updateClockMask(text: String, fontName: String, fontSize: CGFloat,
                          displaySize: CGSize, fontColor: NSColor) {
-        // --- Rasterise text at full display size into a grayscale context ----
-        let dW = Int(displaySize.width)
-        let dH = Int(displaySize.height)
+        let dW = Int(displaySize.width); let dH = Int(displaySize.height)
         guard dW > 0, dH > 0 else { return }
-
-        guard let ctx = CGContext(
-            data: nil,
-            width: dW, height: dH,
-            bitsPerComponent: 8,
-            bytesPerRow: dW,
-            space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
-
-        ctx.setFillColor(gray: 0, alpha: 1)
-        ctx.fill(CGRect(x: 0, y: 0, width: dW, height: dH))
-
-        // Build attributed string
+        guard let ctx = CGContext(data: nil, width: dW, height: dH,
+                                  bitsPerComponent: 8, bytesPerRow: dW,
+                                  space: CGColorSpaceCreateDeviceGray(),
+                                  bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+        ctx.setFillColor(gray: 0, alpha: 1); ctx.fill(CGRect(x:0,y:0,width:dW,height:dH))
         let font = NSFont(name: fontName, size: fontSize)
-            ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.white
-        ]
-        let attrStr = NSAttributedString(string: text, attributes: attrs)
-        let line    = CTLineCreateWithAttributedString(attrStr)
-        let bounds  = CTLineGetBoundsWithOptions(line, [.useOpticalBounds])
-
-        let tx = (CGFloat(dW) - bounds.width)  / 2.0 - bounds.origin.x
-        let ty = (CGFloat(dH) - bounds.height) / 2.0 - bounds.origin.y
-        ctx.textPosition = CGPoint(x: tx, y: ty)
+                   ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let line   = CTLineCreateWithAttributedString(
+            NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white]))
+        let bounds = CTLineGetBoundsWithOptions(line, [.useOpticalBounds])
+        ctx.textPosition = CGPoint(x: (CGFloat(dW)-bounds.width)/2  - bounds.origin.x,
+                                   y: (CGFloat(dH)-bounds.height)/2 - bounds.origin.y)
         CTLineDraw(line, ctx)
-
-        // --- Downscale rasterised pixels to sim resolution -------------------
-        guard let displayBytes = ctx.data else { return }
-        let displayPixels = displayBytes.assumingMemoryBound(to: UInt8.self)
-
-        var maskBytes = [UInt8](repeating: 0, count: simWidth * simHeight)
-        // Also build RGBA float arrays for wall patches in ping-pong textures
-        var wallPatch = [Float](repeating: 0, count: simWidth * simHeight * 4)
-
-        for sy in 0..<simHeight {
-            for sx in 0..<simWidth {
-                // Map sim pixel → display pixel (nearest)
-                let dx = sx * dW / simWidth
-                let dy = sy * dH / simHeight
-                let val = displayPixels[dy * dW + dx]
-                let isWall: UInt8 = val > 127 ? 1 : 0
-                maskBytes[sy * simWidth + sx] = isWall
-                let idx = (sy * simWidth + sx) * 4
-                wallPatch[idx + 0] = isWall == 1 ? 1.0 : 0.0  // placeholder; we patch below
-                wallPatch[idx + 3] = 1.0
-            }
+        guard let raw = ctx.data else { return }
+        let ptr = raw.assumingMemoryBound(to: UInt8.self)
+        var mask = [UInt8](repeating: 0, count: simWidth*simHeight)
+        for sy in 0..<simHeight { for sx in 0..<simWidth {
+            let dx = sx*dW/simWidth; let dy = sy*dH/simHeight
+            mask[sy*simWidth+sx] = ptr[dy*dW+dx] > 127 ? 1 : 0
+        }}
+        mask.withUnsafeBytes {
+            maskTexture.replace(region: MTLRegionMake2D(0,0,simWidth,simHeight),
+                                mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: simWidth)
         }
-
-        // Upload mask
-        maskBytes.withUnsafeBytes { ptr in
-            maskTexture.replace(
-                region: MTLRegionMake2D(0, 0, simWidth, simHeight),
-                mipmapLevel: 0,
-                withBytes: ptr.baseAddress!,
-                bytesPerRow: simWidth)
-        }
-
-        // --- Patch wall pixels in sim textures to background state -----------
-        // Read current sim pixel data, overwrite wall pixels, re-upload
-        patchWallPixels(maskBytes: maskBytes)
+        patchWallPixels(mask: mask)
     }
 
-    private func patchWallPixels(maskBytes: [UInt8]) {
-        // We need to read back the current state of each texture, set wall pixels
-        // to (1,0,0,1), then re-upload. Use managed staging textures.
-        let region      = MTLRegionMake2D(0, 0, simWidth, simHeight)
-        let bytesPerRow = simWidth * 4 * MemoryLayout<Float>.size
-        let count       = simWidth * simHeight * 4
-
-        let stagingDesc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba32Float,
-            width:  simWidth,
-            height: simHeight,
-            mipmapped: false)
-        stagingDesc.storageMode = .managed
-
-        for tex in textures {
-            // Blit private → managed staging for readback
-            let readStaging = device.makeTexture(descriptor: stagingDesc)!
+    private func patchWallPixels(mask: [UInt8]) {
+        let region = MTLRegionMake2D(0,0,simWidth,simHeight)
+        let bpr    = simWidth * 4 * MemoryLayout<Float>.size
+        let count  = simWidth * simHeight * 4
+        let sd     = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba32Float, width:simWidth, height:simHeight, mipmapped:false)
+        sd.storageMode = .managed
+        for tex in texA {
+            let read = device.makeTexture(descriptor: sd)!
             var cb = commandQueue.makeCommandBuffer()!
-            var blit = cb.makeBlitCommandEncoder()!
-            blit.copy(from: tex, sourceSlice: 0, sourceLevel: 0,
-                      sourceOrigin: MTLOrigin(x:0,y:0,z:0),
-                      sourceSize: MTLSize(width: simWidth, height: simHeight, depth: 1),
-                      to: readStaging, destinationSlice: 0, destinationLevel: 0,
-                      destinationOrigin: MTLOrigin(x:0,y:0,z:0))
-            blit.synchronize(resource: readStaging)
-            blit.endEncoding()
-            cb.commit()
-            cb.waitUntilCompleted()
-
-            // Patch on CPU
-            var pixels = [Float](repeating: 0, count: count)
-            pixels.withUnsafeMutableBytes { ptr in
-                readStaging.getBytes(ptr.baseAddress!, bytesPerRow: bytesPerRow,
-                                     from: region, mipmapLevel: 0)
-            }
-            for i in 0..<(simWidth * simHeight) {
-                if maskBytes[i] > 0 {
-                    pixels[i*4+0] = 1.0
-                    pixels[i*4+1] = 0.0
-                    pixels[i*4+2] = 0.0
-                    pixels[i*4+3] = 1.0
-                }
-            }
-
-            // Upload patched data
-            let writeStaging = device.makeTexture(descriptor: stagingDesc)!
-            pixels.withUnsafeBytes { ptr in
-                writeStaging.replace(region: region, mipmapLevel: 0,
-                                     withBytes: ptr.baseAddress!, bytesPerRow: bytesPerRow)
-            }
+            var bl = cb.makeBlitCommandEncoder()!
+            bl.copy(from:tex,sourceSlice:0,sourceLevel:0,sourceOrigin:.init(x:0,y:0,z:0),
+                    sourceSize:.init(width:simWidth,height:simHeight,depth:1),
+                    to:read,destinationSlice:0,destinationLevel:0,destinationOrigin:.init(x:0,y:0,z:0))
+            bl.synchronize(resource: read); bl.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+            var px = [Float](repeating:0, count:count)
+            px.withUnsafeMutableBytes { read.getBytes($0.baseAddress!,bytesPerRow:bpr,from:region,mipmapLevel:0) }
+            for i in 0..<(simWidth*simHeight) { if mask[i]>0 {
+                px[i*4+0]=1; px[i*4+1]=0; px[i*4+2]=0; px[i*4+3]=1
+            }}
+            let write = device.makeTexture(descriptor: sd)!
+            px.withUnsafeBytes { write.replace(region:region,mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:bpr) }
             cb = commandQueue.makeCommandBuffer()!
-            blit = cb.makeBlitCommandEncoder()!
-            blit.copy(from: writeStaging, sourceSlice: 0, sourceLevel: 0,
-                      sourceOrigin: MTLOrigin(x:0,y:0,z:0),
-                      sourceSize: MTLSize(width: simWidth, height: simHeight, depth: 1),
-                      to: tex, destinationSlice: 0, destinationLevel: 0,
-                      destinationOrigin: MTLOrigin(x:0,y:0,z:0))
-            blit.endEncoding()
-            cb.commit()
+            bl = cb.makeBlitCommandEncoder()!
+            bl.copy(from:write,sourceSlice:0,sourceLevel:0,sourceOrigin:.init(x:0,y:0,z:0),
+                    sourceSize:.init(width:simWidth,height:simHeight,depth:1),
+                    to:tex,destinationSlice:0,destinationLevel:0,destinationOrigin:.init(x:0,y:0,z:0))
+            bl.endEncoding(); cb.commit()
         }
     }
 
@@ -360,108 +305,174 @@ final class Renderer {
     // MARK: - Frame rendering
     // -----------------------------------------------------------------------
 
-    func renderFrame(drawable: CAMetalDrawable, brushUV: SIMD2<Float>,
-                     displayUniforms: DisplayUniforms) {
+    func renderFrame(drawable: CAMetalDrawable, displayUniforms: DisplayUniforms) {
         let now = CACurrentMediaTime()
-        let elapsed = now - lastFrameTime
-        let delta: Float
-        if lastFrameTime == 0 {
-            delta = 0.8
-        } else {
-            delta = min(max(Float(elapsed * 1000.0 / 10.0), 0.01), 0.8)
-        }
+        let elapsed: Float
+        if lastFrameTime == 0 { elapsed = 1.0/60.0 } else { elapsed = Float(now - lastFrameTime) }
         lastFrameTime = now
+        elapsedTime  += elapsed
+        frameCount   += 1
+
+        // Clamp delta so sim doesn't explode on tab-back / slow frames
+        let delta = min(elapsed * 60.0 * 0.8, 1.5)
 
         guard let cb = commandQueue.makeCommandBuffer() else { return }
 
         let prefs    = PreferencesManager.shared
         let template = prefs.selectedTemplate
+        let tg16     = MTLSize(width:16, height:16, depth:1)
+        let groups   = MTLSize(width:(simWidth+15)/16, height:(simHeight+15)/16, depth:1)
 
-        let threadsPerGroup = MTLSize(width: 16, height: 16, depth: 1)
-        let threadgroups    = MTLSize(
-            width:  (simWidth  + 15) / 16,
-            height: (simHeight + 15) / 16,
-            depth:  1)
+        switch template {
 
-        if template == .analogClock {
-            // --- Analog: 24 iterations, spatially-varying GS params ----------
-            let angles = Self.clockAngles()
-            var au = AnalogUniforms(
-                screenWidth:  Float(simWidth),
-                screenHeight: Float(simHeight),
-                delta:        min(delta * 1.875, 1.5),   // scale to gist's t=1.5
-                hoursAngle:   angles.hours,
-                minutesAngle: angles.minutes,
-                secondsAngle: angles.seconds,
-                brush:        brushUV)
-
-            for i in 0..<24 {
-                let src = textures[pingIndex]
-                let dst = textures[1 - pingIndex]
-                if i > 0 { au.brush = SIMD2<Float>(-1, -1) }
-
-                guard let enc = cb.makeComputeCommandEncoder() else { continue }
-                enc.setComputePipelineState(analogComputePipeline)
-                enc.setTexture(src, index: 0)
-                enc.setTexture(dst, index: 1)
-                enc.setBytes(&au, length: MemoryLayout<AnalogUniforms>.size, index: 0)
-                enc.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadsPerGroup)
-                enc.endEncoding()
-                pingIndex = 1 - pingIndex
+        case .digitalClock:
+            var u = GsUniforms(screenWidth:Float(simWidth), screenHeight:Float(simHeight),
+                               delta:Float(delta), feed:prefs.feed, kill:prefs.kill,
+                               brush: SIMD2(-1,-1))
+            for i in 0..<8 {
+                encode(cb:cb, pipeline:digitalPipeline,
+                       src:texA[pingA], dst:texA[1-pingA], mask:maskTexture, uniforms:&u)
+                pingA = 1 - pingA
+                u.brush = SIMD2(-1,-1)  // only first iter uses brush (none for screensaver)
             }
 
-        } else {
-            // --- Digital: 8 iterations, mask-based walls ---------------------
-            var gsUniforms = GsUniforms(
-                screenWidth:  Float(simWidth),
-                screenHeight: Float(simHeight),
-                delta:        delta,
-                feed:         prefs.feed,
-                kill:         prefs.kill,
-                brush:        brushUV)
-
-            for i in 0..<8 {
-                let src = textures[pingIndex]
-                let dst = textures[1 - pingIndex]
-                if i > 0 { gsUniforms.brush = SIMD2<Float>(-1, -1) }
-
-                guard let enc = cb.makeComputeCommandEncoder() else { continue }
-                enc.setComputePipelineState(computePipeline)
-                enc.setTexture(src,         index: 0)
-                enc.setTexture(dst,         index: 1)
-                enc.setTexture(maskTexture, index: 2)
-                enc.setBytes(&gsUniforms, length: MemoryLayout<GsUniforms>.size, index: 0)
-                enc.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadsPerGroup)
+        case .analogClock:
+            let ang = Self.clockAngles()
+            var u = AnalogUniforms(screenWidth:Float(simWidth), screenHeight:Float(simHeight),
+                                   delta:min(Float(delta)*1.875, 1.5),
+                                   hoursAngle:ang.hours, minutesAngle:ang.minutes,
+                                   secondsAngle:ang.seconds, brush:SIMD2(-1,-1))
+            for _ in 0..<24 {
+                let src = texA[pingA]; let dst = texA[1-pingA]
+                guard let enc = cb.makeComputeCommandEncoder() else { break }
+                enc.setComputePipelineState(analogPipeline)
+                enc.setTexture(src, index:0); enc.setTexture(dst, index:1)
+                enc.setBytes(&u, length:MemoryLayout<AnalogUniforms>.size, index:0)
+                enc.dispatchThreadgroups(groups, threadsPerThreadgroup:tg16)
                 enc.endEncoding()
-                pingIndex = 1 - pingIndex
+                pingA = 1 - pingA
+            }
+
+        case .tiledRD:
+            var u = ThemeUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount)
+            for _ in 0..<11 {
+                encodeTheme(cb:cb, pipeline:tiledPipeline,
+                            src:texA[pingA], dst:texA[1-pingA], uniforms:&u, groups:groups, tg:tg16)
+                pingA = 1 - pingA
+            }
+
+        case .cellularMembrane:
+            var u = ThemeUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount)
+            for _ in 0..<11 {
+                encodeTheme(cb:cb, pipeline:cellularPipeline,
+                            src:texA[pingA], dst:texA[1-pingA], uniforms:&u, groups:groups, tg:tg16)
+                pingA = 1 - pingA
+            }
+
+        case .reactionWaves:
+            // Layer A: 8 iters
+            var uA = WavesUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, step:1)
+            for _ in 0..<8 {
+                encodeWaves(cb:cb, src:texA[pingA], dst:texA[1-pingA],
+                            other:texB[pingB], uniforms:&uA, groups:groups, tg:tg16)
+                pingA = 1 - pingA
+            }
+            // Layer B: 8 iters, reads finalized layer A
+            var uB = WavesUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, step:2)
+            for _ in 0..<8 {
+                encodeWaves(cb:cb, src:texB[pingB], dst:texB[1-pingB],
+                            other:texA[pingA], uniforms:&uB, groups:groups, tg:tg16)
+                pingB = 1 - pingB
             }
         }
 
-        // --- Display pass -----------------------------------------------------
+        // Display pass
         let rpd = MTLRenderPassDescriptor()
         rpd.colorAttachments[0].texture     = drawable.texture
         rpd.colorAttachments[0].loadAction  = .clear
         rpd.colorAttachments[0].storeAction = .store
-        rpd.colorAttachments[0].clearColor  = MTLClearColorMake(0, 0, 0, 1)
+        rpd.colorAttachments[0].clearColor  = MTLClearColorMake(0,0,0,1)
 
-        guard let renderEncoder = cb.makeRenderCommandEncoder(descriptor: rpd) else { return }
-        renderEncoder.setRenderPipelineState(renderPipeline)
-        renderEncoder.setFragmentTexture(textures[pingIndex], index: 0)
+        guard let renc = cb.makeRenderCommandEncoder(descriptor: rpd) else { return }
+
+        if template == .reactionWaves {
+            renc.setRenderPipelineState(wavesRenderPipeline)
+            renc.setFragmentTexture(texA[pingA], index:0)
+            renc.setFragmentTexture(texB[pingB], index:1)
+        } else {
+            renc.setRenderPipelineState(standardRenderPipeline)
+            renc.setFragmentTexture(texA[pingA], index:0)
+        }
         var du = displayUniforms
-        renderEncoder.setFragmentBytes(&du, length: MemoryLayout<DisplayUniforms>.size, index: 0)
-
-        let samplerDesc = MTLSamplerDescriptor()
-        samplerDesc.minFilter    = .linear
-        samplerDesc.magFilter    = .linear
-        samplerDesc.sAddressMode = .clampToEdge
-        samplerDesc.tAddressMode = .clampToEdge
-        let sampler = device.makeSamplerState(descriptor: samplerDesc)!
-        renderEncoder.setFragmentSamplerState(sampler, index: 0)
-
-        renderEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        renderEncoder.endEncoding()
+        renc.setFragmentBytes(&du, length:MemoryLayout<DisplayUniforms>.size, index:0)
+        renc.setFragmentSamplerState(linearSampler, index:0)
+        renc.drawPrimitives(type:.triangle, vertexStart:0, vertexCount:3)
+        renc.endEncoding()
 
         cb.present(drawable)
         cb.commit()
+    }
+
+    // -----------------------------------------------------------------------
+    // MARK: - Encode helpers
+    // -----------------------------------------------------------------------
+
+    private func encode<U>(cb: MTLCommandBuffer,
+                           pipeline: MTLComputePipelineState,
+                           src: MTLTexture, dst: MTLTexture,
+                           mask: MTLTexture? = nil,
+                           uniforms: inout U,
+                           groups: MTLSize? = nil, tg: MTLSize? = nil) {
+        let g  = groups ?? MTLSize(width:(simWidth+15)/16, height:(simHeight+15)/16, depth:1)
+        let t  = tg     ?? MTLSize(width:16, height:16, depth:1)
+        guard let enc = cb.makeComputeCommandEncoder() else { return }
+        enc.setComputePipelineState(pipeline)
+        enc.setTexture(src, index:0); enc.setTexture(dst, index:1)
+        if let m = mask { enc.setTexture(m, index:2) }
+        enc.setBytes(&uniforms, length:MemoryLayout<U>.size, index:0)
+        enc.dispatchThreadgroups(g, threadsPerThreadgroup:t)
+        enc.endEncoding()
+    }
+
+    private func encodeTheme(cb: MTLCommandBuffer, pipeline: MTLComputePipelineState,
+                              src: MTLTexture, dst: MTLTexture,
+                              uniforms: inout ThemeUniforms,
+                              groups: MTLSize, tg: MTLSize) {
+        guard let enc = cb.makeComputeCommandEncoder() else { return }
+        enc.setComputePipelineState(pipeline)
+        enc.setTexture(src, index:0); enc.setTexture(dst, index:1)
+        enc.setBytes(&uniforms, length:MemoryLayout<ThemeUniforms>.size, index:0)
+        enc.dispatchThreadgroups(groups, threadsPerThreadgroup:tg)
+        enc.endEncoding()
+    }
+
+    private func encodeWaves(cb: MTLCommandBuffer,
+                              src: MTLTexture, dst: MTLTexture, other: MTLTexture,
+                              uniforms: inout WavesUniforms,
+                              groups: MTLSize, tg: MTLSize) {
+        guard let enc = cb.makeComputeCommandEncoder() else { return }
+        enc.setComputePipelineState(wavesPipeline)
+        enc.setTexture(src,   index:0); enc.setTexture(dst,   index:1)
+        enc.setTexture(other, index:2)
+        enc.setBytes(&uniforms, length:MemoryLayout<WavesUniforms>.size, index:0)
+        enc.dispatchThreadgroups(groups, threadsPerThreadgroup:tg)
+        enc.endEncoding()
+    }
+}
+
+// Convenience for digital pipeline with mask
+private extension Renderer {
+    func encode(cb: MTLCommandBuffer, pipeline: MTLComputePipelineState,
+                src: MTLTexture, dst: MTLTexture, mask: MTLTexture,
+                uniforms: inout GsUniforms) {
+        let groups = MTLSize(width:(simWidth+15)/16, height:(simHeight+15)/16, depth:1)
+        let tg     = MTLSize(width:16, height:16, depth:1)
+        guard let enc = cb.makeComputeCommandEncoder() else { return }
+        enc.setComputePipelineState(pipeline)
+        enc.setTexture(src,  index:0); enc.setTexture(dst,  index:1)
+        enc.setTexture(mask, index:2)
+        enc.setBytes(&uniforms, length:MemoryLayout<GsUniforms>.size, index:0)
+        enc.dispatchThreadgroups(groups, threadsPerThreadgroup:tg)
+        enc.endEncoding()
     }
 }

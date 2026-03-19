@@ -107,43 +107,51 @@ final class ConfigSheetController: NSWindowController {
     /// Tab 1: Template selection
     private func buildTemplateTab() -> NSView {
         let view = NSView()
-
-        // Inner height ≈ 395 (420 tab height − ~25 tab bar).
-        // Place elements from top (y counted up from 0).
         let innerH: CGFloat = 395
+        var y = innerH - 12 - 20
 
-        addSectionLabel("Template", y: innerH - 12 - 20, to: view)
-        addHintLabel("Choose which clock style drives the simulation.", y: innerH - 12 - 20 - 20, to: view)
+        addSectionLabel("Theme", y: y, to: view)
+        y -= 18
+        addHintLabel("Choose a reaction-diffusion pattern. Clock themes optionally overlay a clock.", y: y - 14, to: view)
+        y -= 44
 
         let templates: [(SaverTemplate, String)] = [
-            (.digitalClock, "Digital Clock"),
-            (.analogClock,  "Analog Clock"),
+            (.digitalClock,     "Digital Clock"),
+            (.analogClock,      "Analog Clock"),
+            (.tiledRD,          "Tiled Waves"),
+            (.cellularMembrane, "Cellular Membrane"),
+            (.reactionWaves,    "Reaction Waves"),
         ]
-        let btnY = innerH - 12 - 20 - 26 - 18
+
+        // Two rows of buttons: 3 on top, 2 on bottom
         for (i, (tmpl, title)) in templates.enumerated() {
-            let btn = NSButton(frame: NSRect(x: 16 + CGFloat(i) * 160, y: btnY, width: 150, height: 26))
-            btn.title          = title
-            btn.bezelStyle     = .rounded
+            let col = i % 3; let row = i / 3
+            let bx = 16 + CGFloat(col) * 146
+            let by = y - CGFloat(row) * 34
+            let btn = NSButton(frame: NSRect(x: bx, y: by, width: 136, height: 26))
+            btn.title         = title
+            btn.bezelStyle    = .rounded
             btn.setButtonType(.toggle)
-            btn.state          = tmpl == selectedTemplate ? .on : .off
-            btn.tag            = i
-            btn.target         = self
-            btn.action         = #selector(templateChanged(_:))
+            btn.state         = tmpl == selectedTemplate ? .on : .off
+            btn.tag           = i
+            btn.target        = self
+            btn.action        = #selector(templateChanged(_:))
             view.addSubview(btn)
             templateButtons.append(btn)
         }
 
-        // Description boxes
-        let descY = btnY - 16 - 80
-        addDescriptionBox(
-            "Digital Clock",
-            detail: "HH:MM text forms solid walls in the simulation. Patterns flow around and through the letterforms, evolving organically each minute.",
-            x: 16, y: descY, w: 200, h: 80, to: view)
+        y -= 80
 
-        addDescriptionBox(
-            "Analog Clock",
-            detail: "A centred clock face whose hands and rim modulate the feed/kill chemistry, growing distinct organic patterns near each element.",
-            x: 232, y: descY, w: 200, h: 80, to: view)
+        // Clock visibility toggle (only relevant for clock themes)
+        let clockCheck = NSButton(checkboxWithTitle: "Show clock overlay",
+                                  target: self, action: #selector(clockVisibleChanged(_:)))
+        clockCheck.frame = NSRect(x: 16, y: y, width: 200, height: 22)
+        clockCheck.state = PreferencesManager.shared.clockVisible ? .on : .off
+        clockCheck.tag   = 99
+        view.addSubview(clockCheck)
+
+        addHintLabel("(Applies to Digital Clock and Analog Clock themes only)",
+                     y: y - 22, to: view)
 
         return view
     }
@@ -299,8 +307,9 @@ final class ConfigSheetController: NSWindowController {
     // -----------------------------------------------------------------------
 
     private func updateTemplateButtonStates() {
-        let templates: [SaverTemplate] = [.digitalClock, .analogClock]
-        for (i, btn) in templateButtons.enumerated() {
+        let templates: [SaverTemplate] = [.digitalClock, .analogClock,
+                                          .tiledRD, .cellularMembrane, .reactionWaves]
+        for (i, btn) in templateButtons.enumerated() where i < templates.count {
             btn.state = templates[i] == selectedTemplate ? .on : .off
         }
     }
@@ -330,6 +339,7 @@ final class ConfigSheetController: NSWindowController {
         prefs.fontColor            = fontColorWell.color
         prefs.selectedFontCategory = currentCategory
         prefs.selectedTemplate     = selectedTemplate
+        // clockVisible is saved immediately on toggle, but ensure it's saved here too
         if selectedFontIdx < filteredFonts.count {
             prefs.selectedFontName = filteredFonts[selectedFontIdx].displayName
         }
@@ -376,10 +386,15 @@ final class ConfigSheetController: NSWindowController {
     // -----------------------------------------------------------------------
 
     @objc private func templateChanged(_ sender: NSButton) {
-        let templates: [SaverTemplate] = [.digitalClock, .analogClock]
+        let templates: [SaverTemplate] = [.digitalClock, .analogClock,
+                                          .tiledRD, .cellularMembrane, .reactionWaves]
         guard sender.tag < templates.count else { return }
         selectedTemplate = templates[sender.tag]
         updateTemplateButtonStates()
+    }
+
+    @objc private func clockVisibleChanged(_ sender: NSButton) {
+        PreferencesManager.shared.clockVisible = sender.state == .on
     }
 
     @objc private func colorWellChanged(_ sender: NSColorWell) {}
