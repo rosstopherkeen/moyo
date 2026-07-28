@@ -400,8 +400,13 @@ final class Renderer {
         elapsedTime  += elapsed
         frameCount   += 1
 
-        // Clamp delta so sim doesn't explode on tab-back / slow frames
-        let delta = min(elapsed * 60.0 * 0.8, 1.5)
+        // Clamp delta so the sim doesn't explode on tab-back / slow frames.
+        // 0.8 is the cap pmneila's reference implementation uses
+        // (https://pmneila.github.io/jsexp/grayscott/). Explicit Euler with a
+        // Laplacian of centre weight -4 is stable while delta * d * 4 < 1, and
+        // the largest diffusion rate here is 0.2097 → 0.67. The previous cap of
+        // 1.5 exceeded that for the analog kernel, which diverged to NaN.
+        let delta = min(elapsed * 60.0 * 0.8, 0.8)
 
         guard let cb = commandQueue.makeCommandBuffer() else { return }
 
@@ -426,7 +431,7 @@ final class Renderer {
         case .analogClock:
             let ang = Self.clockAngles()
             var u = AnalogUniforms(screenWidth:Float(simWidth), screenHeight:Float(simHeight),
-                                   delta:min(Float(delta)*1.875, 1.5),
+                                   delta:Float(delta),
                                    hoursAngle:ang.hours, minutesAngle:ang.minutes,
                                    secondsAngle:ang.seconds, brush:SIMD2(-1,-1))
             for _ in 0..<24 {

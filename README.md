@@ -34,11 +34,27 @@ so it logs to its own subsystem instead:
 log stream --predicate 'subsystem == "com.rosskeen.ReactionDiffusionSaver"' --level debug
 ```
 
-## Known issues
+## Simulation parameters
 
-- **Analog Clock renders blank.** The simulation dies out; the other four templates are fine.
+Every template uses canonical Gray-Scott presets and constants from
+[pmneila's reference implementation](https://pmneila.github.io/jsexp/grayscott/):
+diffusion `dU = 0.2097`, `dV = 0.105`, and a timestep capped at `0.8`.
+
+| Template | Preset | feed | kill |
+| --- | --- | --- | --- |
+| Digital Clock | Chaos and holes | 0.034 | 0.056 |
+| Analog Clock | Default → Moving spots near the hands | 0.037 → 0.014 | 0.060 → 0.054 |
+| Tiled Waves | Holes → Mazes, radially | 0.039 → 0.029 | 0.058 → 0.057 |
+| Cellular Membrane | Holes | 0.039 | 0.058 |
+| Reaction Waves | Mazes (layer A), Chaos → Waves (layer B) | 0.029 / 0.026 → 0.014 | 0.057 / 0.051 → 0.045 |
+
+The timestep cap matters: explicit Euler with a Laplacian of centre weight −4 is
+stable only while `delta · d · 4 < 1`. Anything above that diverges to NaN and the
+field dies permanently.
 
 ## Credits
 
-Ported from [Daniel Givens' CodePen](https://codepen.io/danielgivens/pen/dJBPgG).
-The original is kept in `_codepen_reference/`.
+Gray-Scott parameters and equations follow
+[pmneila/jsexp](https://github.com/pmneila/jsexp). Originally ported from
+[Daniel Givens' CodePen](https://codepen.io/danielgivens/pen/dJBPgG), kept in
+`_codepen_reference/`.

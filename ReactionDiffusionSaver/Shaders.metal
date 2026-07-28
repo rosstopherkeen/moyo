@@ -96,7 +96,7 @@ kernel void gsKernel(
     float du = 0.2097f * lapl.r - uv.r * uv.g * uv.g + u.feed * (1.0f - uv.r);
     float dv = 0.105f  * lapl.g + uv.r * uv.g * uv.g - (u.feed + u.kill) * uv.g;
 
-    float2 result = uv + u.delta * float2(du, dv);
+    float2 result = clamp(uv + u.delta * float2(du, dv), 0.0f, 1.0f);
 
     // --- Brush / mouse seed (brush.x > 0) ------------------------------------
     // vUv in [0,1] with Y flipped so gid.y=0 → vUv.y=1 (matches GLSL bottom-left UV)
@@ -294,26 +294,30 @@ kernel void gsAnalogKernel(
         return;
     }
 
-    // --- Spatially varying GS parameters (from gist) ------------------------
-    // Inside clock elements → different chemistry that creates distinguishable zones
-    float feed = 0.035867f;
-    float kill = 0.059995f;
-    float dA   = 0.222685f * 0.8f;
-    float dB   = 0.079951f * 0.8f;
+    // --- Spatially varying GS parameters ------------------------------------
+    // Canonical Gray-Scott presets (pmneila.github.io/jsexp/grayscott):
+    // open space uses "Default" (f 0.037, k 0.06); close to the hands the
+    // chemistry shifts towards "Moving spots" (f 0.014, k 0.054) so the clock
+    // reads as a distinct zone.
+    //
+    // Diffusion is the reference pair 0.2097 / 0.105. The previous values
+    // (up to 0.178 for A, combined with delta * 1.875) violated the explicit
+    // Euler stability bound delta * d * 4 < 1 and the field diverged to NaN.
+    const float2 D = float2(0.2097f, 0.105f);
 
-    feed = mix(0.013499f, feed, clockField);
-    kill = mix(0.059995f, kill, clockField);
-    dA   = mix(0.308685f * 0.5f, dA, clockField);
-    dB   = mix(0.125205f * 0.5f, dB, clockField);
+    float feed = mix(0.014f, 0.037f, clockField);
+    float kill = mix(0.054f, 0.060f, clockField);
 
     // --- 5×5 Laplacian -------------------------------------------------------
     float2 lap  = laplacian5(src, gid, W, H);
     float2 rdv  = src.read(gid).rg;
 
-    float du = dA * lap.r - rdv.r * rdv.g * rdv.g + feed * (1.0f - rdv.r);
-    float dv = dB * lap.g + rdv.r * rdv.g * rdv.g - (feed + kill) * rdv.g;
+    float du = D.x * lap.r - rdv.r * rdv.g * rdv.g + feed * (1.0f - rdv.r);
+    float dv = D.y * lap.g + rdv.r * rdv.g * rdv.g - (feed + kill) * rdv.g;
 
-    float2 result = rdv + u.delta * float2(du, dv);
+    // Clamp like every other kernel here — without it a single unstable frame
+    // poisons the whole field permanently.
+    float2 result = clamp(rdv + u.delta * float2(du, dv), 0.0f, 1.0f);
 
     // --- Brush seed ----------------------------------------------------------
     if (u.brush.x > 0.0f) {
@@ -393,17 +397,18 @@ kernel void gsTiledKernel(
     float2 rdv = src.read(gid).rg;
     float2 lap = laplacian25(src, gid, W, H);
 
+    // Sweep radially between two canonical presets (pmneila): "Holes"
+    // (f 0.039, k 0.058) at the centre out to "Mazes" (f 0.029, k 0.057) at the
+    // edge, drifting slowly in time so the lattice keeps reorganising.
     float mix1 = clamp(length(p - 0.5f) * 2.0f, 0.0f, 1.0f);
-    float feed = mix(0.056f,  0.030f + cos(u.time * 0.5f) * 0.005f, mix1);
-    float kill = mix(0.063f + sin(u.time * 0.5f) * 0.010f,
-                     0.068f + cos(u.time * 0.5f) * 0.008f, mix1);
-    float2 dAB = mix(float2(0.15f, 0.051f),
-                     float2(0.40f, 0.18f) * 0.5f + sin(u.time) * 0.01f, mix1);
+    float feed = mix(0.039f, 0.029f, mix1) + cos(u.time * 0.5f) * 0.003f;
+    float kill = mix(0.058f, 0.057f, mix1) + sin(u.time * 0.5f) * 0.002f;
+    const float2 D = float2(0.2097f, 0.105f);
 
     float xyy = rdv.x * rdv.y * rdv.y;
     float2 result = clamp(rdv + u.delta * float2(
-        dAB.x * lap.x - xyy + feed * (1.0f - rdv.x),
-        dAB.y * lap.y + xyy - (feed + kill) * rdv.y), 0.0f, 1.0f);
+        D.x * lap.x - xyy + feed * (1.0f - rdv.x),
+        D.y * lap.y + xyy - (feed + kill) * rdv.y), 0.0f, 1.0f);
     dst.write(float4(result.r, result.g, 0.0f, 1.0f), gid);
 }
 
@@ -429,9 +434,11 @@ kernel void gsCellularKernel(
         return;
     }
 
-    const float f  = 0.0545f;
-    const float k  = 0.062f;
-    const float2 D = float2(0.15f, 0.040f);
+    // "Holes" preset (pmneila) — closed cell-like domains, with the reference
+    // diffusion pair rather than the ad-hoc 0.15 / 0.040.
+    const float f  = 0.039f;
+    const float k  = 0.058f;
+    const float2 D = float2(0.2097f, 0.105f);
 
     float2 rdv = src.read(gid).rg;
     float2 lap = laplacian25(src, gid, W, H);
@@ -441,6 +448,24 @@ kernel void gsCellularKernel(
         D.x * lap.x - xyy + f * (1.0f - rdv.x),
         D.y * lap.y + xyy - (f + k) * rdv.y), 0.0f, 1.0f);
     dst.write(float4(result.r, result.g, 0.0f, 1.0f), gid);
+}
+
+// ---------------------------------------------------------------------------
+// 4-neighbour Laplacian — the exact stencil pmneila's reference uses:
+//     (uv0 + uv1 + uv2 + uv3 - 4.0*uv)
+// The 25-tap stencil above has a much wider support and is correspondingly more
+// diffusive, which narrows the viable (feed, kill) region. Low-feed presets such
+// as "Waves" (f 0.014) do not survive it, so kernels running those use this.
+// ---------------------------------------------------------------------------
+static float2 laplacian4(texture2d<float, access::read> tex,
+                          uint2 gid, uint W, uint H)
+{
+    int x = int(gid.x), y = int(gid.y);
+    float2 sum = tex.read(clampCoord(x-1, y,   W, H)).rg
+               + tex.read(clampCoord(x+1, y,   W, H)).rg
+               + tex.read(clampCoord(x,   y-1, W, H)).rg
+               + tex.read(clampCoord(x,   y+1, W, H)).rg;
+    return sum - tex.read(gid).rg * 4.0f;
 }
 
 // ---------------------------------------------------------------------------
@@ -484,23 +509,30 @@ kernel void gsWavesKernel(
     }
 
     float2 rdv = src.read(gid).rg;
-    float2 lap = laplacian25(src, gid, W, H);
+    float2 lap = laplacian4(src, gid, W, H);
 
     float feed, kill;
     float2 dAB;
 
     if (u.step == 1) {
-        feed = 0.04567f;  kill = 0.06649f;
-        dAB  = float2(0.19685f, 0.05405f);
+        // Layer A is the modulator, so it has to persist. "Mazes" (f 0.029,
+        // k 0.057) sustains structure indefinitely from this tiled seed;
+        // "Waves" (f 0.014) does not — that preset expects the reference's
+        // small centre brush, not V over a fifth of the field, and collapses.
+        feed = 0.029f;  kill = 0.057f;
+        dAB  = float2(0.2097f, 0.105f);
     } else {
         // Modulate by layer A's V channel
         uint2 sc = uint2(clamp(int(gid.x), 0, int(W)-1),
                          clamp(int(gid.y), 0, int(H)-1));
+        // Layer A modulates layer B between "Chaos" (f 0.026, k 0.051) and
+        // "Waves" (f 0.014, k 0.045). Both are viable presets — the previous
+        // kill of 0.0819 was outside the region where any reaction survives,
+        // so wherever A was strong, B was simply extinguished.
         float shade1 = smoothstep(0.3f, 0.2f, other.read(sc).g);
-        feed = mix(0.040867f, 0.049f,   shade1);
-        kill = mix(0.081915f, 0.060f,   shade1);
-        dAB  = mix(float2(0.06685f, 0.03405f) * 0.5f,
-                   float2(0.22685f, 0.08405f), shade1);
+        feed = mix(0.026f, 0.014f, shade1);
+        kill = mix(0.051f, 0.045f, shade1);
+        dAB  = float2(0.2097f, 0.105f);
     }
 
     float xyy = rdv.x * rdv.y * rdv.y;
