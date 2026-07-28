@@ -471,6 +471,12 @@ kernel void gsWavesKernel(
         float2 uv2 = float2(gid) / float2(W, H) * 3.0f;
         float2 ids = floor(uv2);
         uv2.x += 0.5f * ids.y;
+        // Layer B's feed/kill are modulated by layer A's V: inside one of A's
+        // cells kill rises to 0.0819, which no reaction survives. Both layers
+        // otherwise use the identical tiling, so B's seed lands entirely in its
+        // own lethal zone and the layer dies for good. Stagger B half a cell so
+        // its seed sits in A's gaps instead.
+        if (u.step == 2) uv2 += 0.5f;
         uv2 = fract(uv2);
         float shade = smoothstep(0.3f, 0.2f, length(uv2 - 0.5f));
         dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);

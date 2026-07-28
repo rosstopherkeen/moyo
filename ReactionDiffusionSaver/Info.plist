@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.example.ReactionDiffusionSaver</string>
+	<string>com.rosskeen.ReactionDiffusionSaver</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -15,11 +15,15 @@
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.2</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
+	<!-- Must match the @objc(...) name on the ScreenSaverView subclass, NOT the
+	     Module.Class form. The class carries @objc(ReactionDiffusionSaver), which
+	     replaces its Objective-C runtime name, so a Module.Class value here fails
+	     to resolve and the saver never loads. -->
 	<key>NSPrincipalClass</key>
-	<string>$(PRODUCT_MODULE_NAME).ReactionDiffusionSaver</string>
+	<string>ReactionDiffusionSaver</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

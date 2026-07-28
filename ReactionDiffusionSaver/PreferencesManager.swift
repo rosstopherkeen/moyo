@@ -58,6 +58,77 @@ let curatedFonts: [GoogleFontEntry] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Gradient presets — macOS Tahoe "Macintosh" wallpaper palette
+// ---------------------------------------------------------------------------
+// WallpaperMacintoshExtension.appex exposes a MacintoshWallpaperColorScheme with
+// the tints MACINTOSH_COLOR_{RED,ORANGE,YELLOW,GREEN,BLUE,PURPLE,GRAY,DARK_GRAY,
+// SPECTRUM}, each driven by the corresponding NSColor.system*Color. The RGB
+// values below are those system colors resolved in the dark appearance on
+// macOS 26.5, which is what a fullscreen screensaver renders against.
+// ---------------------------------------------------------------------------
+
+struct GradientPreset {
+    let name:  String
+    let stops: [(color: NSColor, threshold: Float)]
+}
+
+enum MacintoshPalette {
+
+    // NSColor.system* resolved through NSAppearance(named: .darkAqua), sRGB.
+    static let red    = NSColor(srgbRed: 1.0000, green: 0.2588, blue: 0.2706, alpha: 1)
+    static let orange = NSColor(srgbRed: 1.0000, green: 0.5725, blue: 0.1882, alpha: 1)
+    static let yellow = NSColor(srgbRed: 1.0000, green: 0.8392, blue: 0.0000, alpha: 1)
+    static let green  = NSColor(srgbRed: 0.1882, green: 0.8196, blue: 0.3451, alpha: 1)
+    static let blue   = NSColor(srgbRed: 0.0000, green: 0.5686, blue: 1.0000, alpha: 1)
+    static let purple = NSColor(srgbRed: 0.8588, green: 0.2039, blue: 0.9490, alpha: 1)
+    static let gray   = NSColor(srgbRed: 0.5961, green: 0.5961, blue: 0.6157, alpha: 1)
+
+    /// Blend towards white (t > 0) or black (t < 0) in sRGB.
+    private static func shade(_ c: NSColor, _ t: CGFloat) -> NSColor {
+        guard let s = c.usingColorSpace(.sRGB) else { return c }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        s.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let target: CGFloat = t >= 0 ? 1 : 0
+        let k = abs(t)
+        return NSColor(srgbRed: r + (target - r) * k,
+                       green:   g + (target - g) * k,
+                       blue:    b + (target - b) * k,
+                       alpha:   1)
+    }
+
+    /// A phosphor ramp: bright core → tint → dimmed tint → black background.
+    private static func ramp(_ tint: NSColor) -> [(color: NSColor, threshold: Float)] {
+        [(shade(tint,  0.55), 0.00),
+         (tint,               0.14),
+         (shade(tint, -0.55), 0.32),
+         (.black,             0.50)]
+    }
+
+    static let presets: [GradientPreset] = [
+        GradientPreset(name: "Classic (default)", stops: [
+            (.white, 0.00), (.black, 0.20), (.black, 0.40), (.black, 0.50),
+        ]),
+        GradientPreset(name: "Macintosh Red",    stops: ramp(red)),
+        GradientPreset(name: "Macintosh Orange", stops: ramp(orange)),
+        GradientPreset(name: "Macintosh Yellow", stops: ramp(yellow)),
+        GradientPreset(name: "Macintosh Green",  stops: ramp(green)),
+        GradientPreset(name: "Macintosh Blue",   stops: ramp(blue)),
+        GradientPreset(name: "Macintosh Purple", stops: ramp(purple)),
+        GradientPreset(name: "Macintosh Gray",   stops: [
+            (.white, 0.00), (gray, 0.14), (shade(gray, -0.6), 0.32), (.black, 0.50),
+        ]),
+        GradientPreset(name: "Macintosh Dark Gray", stops: [
+            (shade(gray, 0.2), 0.00), (shade(gray, -0.35), 0.14),
+            (shade(gray, -0.75), 0.32), (.black, 0.50),
+        ]),
+        // MACINTOSH_COLOR_SPECTRUM sweeps the whole tint set rather than one hue.
+        GradientPreset(name: "Macintosh Spectrum", stops: [
+            (yellow, 0.00), (orange, 0.14), (purple, 0.32), (.black, 0.50),
+        ]),
+    ]
+}
+
+// ---------------------------------------------------------------------------
 // PreferencesManager
 // ---------------------------------------------------------------------------
 
@@ -66,6 +137,34 @@ final class PreferencesManager {
     static let shared = PreferencesManager()
 
     private let defaults: UserDefaults
+    /// ByHost CFPreferences domain, when ScreenSaverDefaults is available.
+    private let moduleName: String?
+    private var isLoading = false
+    private var lastSaveOrLoad = Date.distantPast
+
+    // -----------------------------------------------------------------------
+    // Reads go through CFPreferences rather than the UserDefaults object.
+    //
+    // The Options sheet and the running animation are separate processes. A
+    // UserDefaults instance caches values above CFPreferences and will not drop
+    // that cache for a ByHost write made by another process, so the animation
+    // keeps serving the values it read at launch — which is exactly "my settings
+    // don't apply". CFPreferencesCopyValue consults cfprefsd every time.
+    // -----------------------------------------------------------------------
+
+    private func rawValue(forKey key: String) -> Any? {
+        guard let moduleName else { return defaults.object(forKey: key) }
+        return CFPreferencesCopyValue(key as CFString, moduleName as CFString,
+                                      kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+    }
+
+    private func doubleArray(forKey key: String) -> [Double]? {
+        (rawValue(forKey: key) as? [NSNumber])?.map(\.doubleValue)
+    }
+
+    private func string(forKey key: String) -> String? { rawValue(forKey: key) as? String }
+    private func double(forKey key: String) -> Double  { (rawValue(forKey: key) as? NSNumber)?.doubleValue ?? 0 }
+    private func bool(forKey key: String) -> Bool      { (rawValue(forKey: key) as? NSNumber)?.boolValue ?? false }
 
     // Keys
     private enum Key {
@@ -105,11 +204,18 @@ final class PreferencesManager {
 
     // -----------------------------------------------------------------------
     private init() {
-        // ScreenSaverDefaults requires a bundle ID; fall back to standard if unavailable
-        if let ssDefaults = ScreenSaverDefaults(forModuleWithName: "com.example.ReactionDiffusionSaver") {
-            defaults = ssDefaults
+        // Derive the defaults domain from the saver bundle itself — a hardcoded
+        // identifier silently drifts from CFBundleIdentifier and then reads and
+        // writes a domain nothing else touches.
+        let bundleID = Bundle(for: PreferencesManager.self).bundleIdentifier
+        if let bundleID, let ssDefaults = ScreenSaverDefaults(forModuleWithName: bundleID) {
+            defaults   = ssDefaults
+            moduleName = bundleID
+            saverLog.info("Using ScreenSaverDefaults domain \(bundleID, privacy: .public) in \(ProcessInfo.processInfo.processName, privacy: .public)")
         } else {
-            defaults = UserDefaults.standard
+            saverLog.error("ScreenSaverDefaults unavailable for \(bundleID ?? "<no bundle id>", privacy: .public); falling back to UserDefaults.standard")
+            defaults   = UserDefaults.standard
+            moduleName = nil
         }
 
         // Defaults before loading
@@ -135,6 +241,11 @@ final class PreferencesManager {
     // -----------------------------------------------------------------------
 
     func save() {
+        // load() assigns the same stored properties this method reads, and each
+        // of them has a didSet that calls save(). Without this guard a reload
+        // writes back half-applied state on top of what it is loading.
+        guard !isLoading else { return }
+
         // Gradient: flatten to [Double] (r,g,b,threshold) × 4
         var flat = [Double]()
         for stop in gradientStops {
@@ -157,33 +268,58 @@ final class PreferencesManager {
         defaults.set(Double(kill), forKey: Key.kill)
         defaults.set(selectedTemplate.rawValue, forKey: Key.template)
         defaults.set(clockVisible, forKey: Key.clockVisible)
+
+        // ScreenSaverDefaults writes through CFPreferences, which flushes lazily.
+        // The config sheet's host process is frequently torn down immediately
+        // after the sheet closes, so an unflushed write is simply lost — which
+        // looks exactly like "my settings don't apply". Force it out now.
+        defaults.synchronize()
+        lastSaveOrLoad = Date()
+        saverLog.info("Preferences saved (template=\(self.selectedTemplate.rawValue, privacy: .public))")
+    }
+
+    /// Re-read from disk if the on-disk copy may have changed. The config sheet
+    /// often runs in a different process instance from the animation, so the
+    /// running saver has to pick changes up rather than trusting its own cache.
+    func reloadIfStale(interval: TimeInterval = 1.0) {
+        guard Date().timeIntervalSince(lastSaveOrLoad) >= interval else { return }
+        lastSaveOrLoad = Date()
+        if let moduleName {
+            // Drop the CFPreferences client-side cache so the next read hits cfprefsd.
+            CFPreferencesSynchronize(moduleName as CFString,
+                                     kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        }
+        load()
     }
 
     func load() {
-        if let flat = defaults.array(forKey: Key.gradientRGBA) as? [Double], flat.count == 16 {
+        isLoading = true
+        defer { isLoading = false }
+
+        if let flat = doubleArray(forKey: Key.gradientRGBA), flat.count == 16 {
             gradientStops = (0..<4).map { i in
                 let r = flat[i*4]; let g = flat[i*4+1]; let b = flat[i*4+2]; let t = flat[i*4+3]
                 return (NSColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: 1), Float(t))
             }
         }
 
-        if let fc = defaults.array(forKey: Key.fontColorRGBA) as? [Double], fc.count == 4 {
+        if let fc = doubleArray(forKey: Key.fontColorRGBA), fc.count == 4 {
             fontColor = NSColor(srgbRed: CGFloat(fc[0]), green: CGFloat(fc[1]),
                                 blue: CGFloat(fc[2]), alpha: CGFloat(fc[3]))
         }
 
-        if let fn = defaults.string(forKey: Key.fontName) { selectedFontName = fn }
-        if let fcat = defaults.string(forKey: Key.fontCategory),
+        if let fn = string(forKey: Key.fontName) { selectedFontName = fn }
+        if let fcat = string(forKey: Key.fontCategory),
            let cat = FontCategory(rawValue: fcat) { selectedFontCategory = cat }
 
-        let storedFeed = defaults.double(forKey: Key.feed)
+        let storedFeed = double(forKey: Key.feed)
         if storedFeed != 0 { feed = Float(storedFeed) }
-        let storedKill = defaults.double(forKey: Key.kill)
+        let storedKill = double(forKey: Key.kill)
         if storedKill != 0 { kill = Float(storedKill) }
-        if let tRaw = defaults.string(forKey: Key.template),
+        if let tRaw = string(forKey: Key.template),
            let t = SaverTemplate(rawValue: tRaw) { selectedTemplate = t }
-        if defaults.object(forKey: Key.clockVisible) != nil {
-            clockVisible = defaults.bool(forKey: Key.clockVisible)
+        if rawValue(forKey: Key.clockVisible) != nil {
+            clockVisible = bool(forKey: Key.clockVisible)
         }
     }
 
@@ -211,6 +347,9 @@ final class PreferencesManager {
     // MARK: - Font loading
     // -----------------------------------------------------------------------
 
+    /// Note: under the legacyScreenSaver sandbox this resolves inside the host's
+    /// container, not the real home directory. That is fine — the config sheet and
+    /// the renderer both run in that same process, so they agree on the path.
     var fontsDirectory: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return appSupport.appendingPathComponent("ReactionDiffusionSaver/fonts", isDirectory: true)

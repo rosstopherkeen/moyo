@@ -15,6 +15,7 @@ final class ConfigSheetController: NSWindowController {
     private var selectedTemplate: SaverTemplate = PreferencesManager.shared.selectedTemplate
 
     // Gradient rows (4 stops)
+    private var presetPopup:   NSPopUpButton!
     private var colorWells:    [NSColorWell] = []
     private var threshSliders: [NSSlider]    = []
     private var threshLabels:  [NSTextField] = []
@@ -161,6 +162,21 @@ final class ConfigSheetController: NSWindowController {
         let view = NSView()
         let innerH: CGFloat = 395
         var y = innerH - 12 - 20
+
+        addSectionLabel("Palette", y: y, to: view)
+        y -= 18
+        addHintLabel("Presets from the macOS Tahoe Macintosh wallpaper tints. Picking one fills in the four stops below.", y: y - 14, to: view)
+        y -= 36
+
+        let popup = NSPopUpButton(frame: NSRect(x: 16, y: y - 4, width: 300, height: 26), pullsDown: false)
+        popup.addItem(withTitle: "Custom")
+        popup.menu?.addItem(.separator())
+        for preset in MacintoshPalette.presets { popup.addItem(withTitle: preset.name) }
+        popup.target = self
+        popup.action = #selector(presetChanged(_:))
+        view.addSubview(popup)
+        presetPopup = popup
+        y -= 30
 
         addSectionLabel("Pattern Colors", y: y, to: view)
         y -= 18
@@ -319,11 +335,8 @@ final class ConfigSheetController: NSWindowController {
         selectedTemplate = prefs.selectedTemplate
         updateTemplateButtonStates()
 
-        for (i, stop) in prefs.gradientStops.enumerated() where i < 4 {
-            colorWells[i].color          = stop.color
-            threshSliders[i].doubleValue = Double(stop.threshold)
-            threshLabels[i].stringValue  = String(format: "%.2f", stop.threshold)
-        }
+        applyStops(prefs.gradientStops)
+        selectMatchingPreset(for: prefs.gradientStops)
 
         fontColorWell.color = prefs.fontColor
         currentCategory     = prefs.selectedFontCategory
@@ -397,13 +410,51 @@ final class ConfigSheetController: NSWindowController {
         PreferencesManager.shared.clockVisible = sender.state == .on
     }
 
-    @objc private func colorWellChanged(_ sender: NSColorWell) {}
+    @objc private func colorWellChanged(_ sender: NSColorWell) {
+        presetPopup.selectItem(at: 0)   // hand-edited — no longer a preset
+    }
     @objc private func fontColorChanged(_ sender: NSColorWell) {}
 
     @objc private func sliderChanged(_ sender: NSSlider) {
         let i = sender.tag
         guard i < threshLabels.count else { return }
         threshLabels[i].stringValue = String(format: "%.2f", sender.doubleValue)
+        presetPopup.selectItem(at: 0)
+    }
+
+    @objc private func presetChanged(_ sender: NSPopUpButton) {
+        // Item 0 is "Custom", item 1 the separator, presets start at index 2.
+        let idx = sender.indexOfSelectedItem - 2
+        guard idx >= 0, idx < MacintoshPalette.presets.count else { return }
+        applyStops(MacintoshPalette.presets[idx].stops)
+    }
+
+    private func applyStops(_ stops: [(color: NSColor, threshold: Float)]) {
+        for (i, stop) in stops.enumerated() where i < colorWells.count {
+            colorWells[i].color          = stop.color
+            threshSliders[i].doubleValue = Double(stop.threshold)
+            threshLabels[i].stringValue  = String(format: "%.2f", stop.threshold)
+        }
+    }
+
+    /// Show the preset name in the popup when the saved stops still match one.
+    private func selectMatchingPreset(for stops: [(color: NSColor, threshold: Float)]) {
+        func sameColor(_ a: NSColor, _ b: NSColor) -> Bool {
+            guard let x = a.usingColorSpace(.sRGB), let y = b.usingColorSpace(.sRGB) else { return false }
+            var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+            var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+            x.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+            y.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+            return abs(r1-r2) < 0.004 && abs(g1-g2) < 0.004 && abs(b1-b2) < 0.004
+        }
+
+        let match = MacintoshPalette.presets.firstIndex { preset in
+            preset.stops.count == stops.count
+                && zip(preset.stops, stops).allSatisfy {
+                    sameColor($0.color, $1.color) && abs($0.threshold - $1.threshold) < 0.005
+                }
+        }
+        presetPopup.selectItem(at: match.map { $0 + 2 } ?? 0)
     }
 
     @objc private func filterChanged(_ sender: NSButton) {
@@ -445,6 +496,7 @@ final class ConfigSheetController: NSWindowController {
     }
 
     @objc private func okTapped() {
+        saverLog.info("Config sheet OK tapped")
         saveToPrefs()
         dismissSheet()
     }

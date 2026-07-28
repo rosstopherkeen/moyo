@@ -3,6 +3,19 @@ import QuartzCore
 import CoreGraphics
 import CoreText
 import AppKit
+import os.log
+
+// ---------------------------------------------------------------------------
+// Logging
+//
+// A screensaver runs inside legacyScreenSaver.appex, where there is nowhere to
+// surface an error to the user — a failure just looks like "the screensaver
+// doesn't work". Log to a dedicated subsystem instead so problems are visible:
+//
+//   log stream --predicate 'subsystem == "com.rosskeen.ReactionDiffusionSaver"'
+// ---------------------------------------------------------------------------
+
+let saverLog = Logger(subsystem: "com.rosskeen.ReactionDiffusionSaver", category: "saver")
 
 // ---------------------------------------------------------------------------
 // Uniform structs — must mirror Shaders.metal exactly
@@ -90,18 +103,25 @@ final class Renderer {
     private var linearSampler: MTLSamplerState!
 
     // -----------------------------------------------------------------------
-    init(device: MTLDevice, drawableWidth: Int, drawableHeight: Int, pixelFormat: MTLPixelFormat) {
+    /// Fails (returns nil) rather than trapping if any Metal resource cannot be
+    /// created. Trapping here would take down legacyScreenSaver, which the user
+    /// only ever sees as a screensaver that silently refuses to run.
+    init?(device: MTLDevice, drawableWidth: Int, drawableHeight: Int, pixelFormat: MTLPixelFormat) {
+        guard let queue = device.makeCommandQueue() else {
+            saverLog.error("Could not create Metal command queue")
+            return nil
+        }
         self.device         = device
-        self.commandQueue   = device.makeCommandQueue()!
+        self.commandQueue   = queue
         self.drawableWidth  = drawableWidth
         self.drawableHeight = drawableHeight
         // Run simulation at half resolution — cheaper and still beautiful
         self.simWidth  = max(drawableWidth  / 2, 1)
         self.simHeight = max(drawableHeight / 2, 1)
 
-        buildPipelines(pixelFormat: pixelFormat)
-        buildTextures()
-        buildSampler()
+        guard buildPipelines(pixelFormat: pixelFormat),
+              buildTextures(),
+              buildSampler() else { return nil }
         initializeSimulation()
     }
 
@@ -109,71 +129,117 @@ final class Renderer {
     // MARK: - Setup
     // -----------------------------------------------------------------------
 
-    private func buildPipelines(pixelFormat: MTLPixelFormat) {
-        guard let lib = device.makeDefaultLibrary() else {
-            fatalError("ReactionDiffusionSaver: no default Metal library")
+    private func buildPipelines(pixelFormat: MTLPixelFormat) -> Bool {
+        // Load default.metallib from *this* bundle. The no-argument
+        // makeDefaultLibrary() searches Bundle.main, which for a .saver is the
+        // host process (legacyScreenSaver.appex) and never contains our shaders.
+        let ownBundle = Bundle(for: Renderer.self)
+        let lib = (try? device.makeDefaultLibrary(bundle: ownBundle)) ?? device.makeDefaultLibrary()
+        guard let lib else {
+            saverLog.error("No Metal library in \(ownBundle.bundlePath, privacy: .public)")
+            return false
         }
 
-        func compute(_ name: String) -> MTLComputePipelineState {
-            let fn = lib.makeFunction(name: name)!
-            return try! device.makeComputePipelineState(function: fn)
+        func compute(_ name: String) -> MTLComputePipelineState? {
+            guard let fn = lib.makeFunction(name: name) else {
+                saverLog.error("Missing compute function \(name, privacy: .public)")
+                return nil
+            }
+            do { return try device.makeComputePipelineState(function: fn) }
+            catch {
+                saverLog.error("Compute pipeline \(name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
         }
-        func render(_ vert: String, _ frag: String) -> MTLRenderPipelineState {
+        func render(_ vert: String, _ frag: String) -> MTLRenderPipelineState? {
+            guard let vfn = lib.makeFunction(name: vert),
+                  let ffn = lib.makeFunction(name: frag) else {
+                saverLog.error("Missing render function \(vert, privacy: .public)/\(frag, privacy: .public)")
+                return nil
+            }
             let rpd = MTLRenderPipelineDescriptor()
-            rpd.vertexFunction   = lib.makeFunction(name: vert)!
-            rpd.fragmentFunction = lib.makeFunction(name: frag)!
+            rpd.vertexFunction   = vfn
+            rpd.fragmentFunction = ffn
             rpd.colorAttachments[0].pixelFormat = pixelFormat
-            return try! device.makeRenderPipelineState(descriptor: rpd)
+            do { return try device.makeRenderPipelineState(descriptor: rpd) }
+            catch {
+                saverLog.error("Render pipeline \(frag, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
         }
 
-        digitalPipeline  = compute("gsKernel")
-        analogPipeline   = compute("gsAnalogKernel")
-        tiledPipeline    = compute("gsTiledKernel")
-        cellularPipeline = compute("gsCellularKernel")
-        wavesPipeline    = compute("gsWavesKernel")
+        guard let digital  = compute("gsKernel"),
+              let analog   = compute("gsAnalogKernel"),
+              let tiled    = compute("gsTiledKernel"),
+              let cellular = compute("gsCellularKernel"),
+              let waves    = compute("gsWavesKernel"),
+              let standardRender = render("vertexShader", "fragmentShader"),
+              let wavesRender    = render("vertexShader", "wavesFragmentShader") else { return false }
 
-        standardRenderPipeline = render("vertexShader", "fragmentShader")
-        wavesRenderPipeline    = render("vertexShader", "wavesFragmentShader")
+        digitalPipeline  = digital
+        analogPipeline   = analog
+        tiledPipeline    = tiled
+        cellularPipeline = cellular
+        wavesPipeline    = waves
+
+        standardRenderPipeline = standardRender
+        wavesRenderPipeline    = wavesRender
+        return true
     }
 
-    private func makeSimTex(storageMode: MTLStorageMode = .private) -> MTLTexture {
+    private func makeSimTex(storageMode: MTLStorageMode = .private) -> MTLTexture? {
         let td = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba32Float, width: simWidth, height: simHeight, mipmapped: false)
         td.usage       = [.shaderRead, .shaderWrite]
         td.storageMode = storageMode
-        return device.makeTexture(descriptor: td)!
+        return device.makeTexture(descriptor: td)
     }
 
-    private func buildTextures() {
-        texA = [makeSimTex(), makeSimTex()]
-        texB = [makeSimTex(), makeSimTex()]
+    private func buildTextures() -> Bool {
+        guard let a0 = makeSimTex(), let a1 = makeSimTex(),
+              let b0 = makeSimTex(), let b1 = makeSimTex() else {
+            saverLog.error("Could not allocate \(self.simWidth)x\(self.simHeight) simulation textures")
+            return false
+        }
+        texA = [a0, a1]
+        texB = [b0, b1]
 
         let md = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .r8Unorm, width: simWidth, height: simHeight, mipmapped: false)
         md.usage       = [.shaderRead, .shaderWrite]
         md.storageMode = .managed
-        maskTexture = device.makeTexture(descriptor: md)!
+        guard let mask = device.makeTexture(descriptor: md) else {
+            saverLog.error("Could not allocate clock mask texture")
+            return false
+        }
+        maskTexture = mask
         let zeros = [UInt8](repeating: 0, count: simWidth * simHeight)
         zeros.withUnsafeBytes {
             maskTexture.replace(region: MTLRegionMake2D(0,0,simWidth,simHeight),
                                 mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: simWidth)
         }
+        return true
     }
 
-    private func buildSampler() {
+    private func buildSampler() -> Bool {
         let sd = MTLSamplerDescriptor()
         sd.minFilter    = .linear
         sd.magFilter    = .linear
         sd.sAddressMode = .clampToEdge
         sd.tAddressMode = .clampToEdge
-        linearSampler = device.makeSamplerState(descriptor: sd)!
+        guard let sampler = device.makeSamplerState(descriptor: sd) else {
+            saverLog.error("Could not create linear sampler")
+            return false
+        }
+        linearSampler = sampler
+        return true
     }
 
     // -----------------------------------------------------------------------
     // MARK: - Simulation init
     // -----------------------------------------------------------------------
 
-    func initializeSimulation() {
+    func initializeSimulation(template: SaverTemplate = PreferencesManager.shared.selectedTemplate) {
         frameCount  = 0
         elapsedTime = 0
         lastFrameTime = 0
@@ -184,13 +250,33 @@ final class Renderer {
         for i in 0..<count {
             pixels[i*4+0] = 1.0; pixels[i*4+3] = 1.0
         }
-        // Seed centre cluster for clock themes
-        let cx = simWidth/2; let cy = simHeight/2; let r = 6
-        for dy in -r...r { for dx in -r...r {
-            let x = cx+dx; let y = cy+dy
-            guard x>=0,x<simWidth,y>=0,y<simHeight else { continue }
-            pixels[(y*simWidth+x)*4+1] = 0.9
-        }}
+
+        func seed(cx: Int, cy: Int, r: Int) {
+            for dy in -r...r { for dx in -r...r {
+                let x = cx+dx; let y = cy+dy
+                guard x>=0,x<simWidth,y>=0,y<simHeight else { continue }
+                pixels[(y*simWidth+x)*4+1] = 0.9
+            }}
+        }
+
+        let cx = simWidth/2, cy = simHeight/2
+        if template == .analogClock {
+            // The analog clock's hands and hub are a hard wall that is rewritten
+            // every iteration (see gsAnalogKernel). A centre seed sits inside that
+            // wall and is erased before it can grow, leaving V=0 everywhere — an
+            // absorbing state the simulation never escapes. Seed a ring outside
+            // the outermost hand instead (the seconds hand reaches 0.38 · minDim).
+            let minDim = Float(min(simWidth, simHeight))
+            let radius = minDim * 0.45
+            for i in 0..<8 {
+                let a = Float(i) / 8.0 * 2.0 * .pi
+                seed(cx: cx + Int(cos(a) * radius),
+                     cy: cy + Int(sin(a) * radius),
+                     r: 6)
+            }
+        } else {
+            seed(cx: cx, cy: cy, r: 6)
+        }
 
         upload(pixels: pixels, to: texA)
         upload(pixels: pixels, to: texB)
@@ -203,11 +289,11 @@ final class Renderer {
             pixelFormat: .rgba32Float, width: simWidth, height: simHeight, mipmapped: false)
         sd.storageMode = .managed
         for tex in pair {
-            let staging = device.makeTexture(descriptor: sd)!
+            guard let staging = device.makeTexture(descriptor: sd) else { return }
             pixels.withUnsafeBytes { staging.replace(region: region, mipmapLevel: 0,
                                                      withBytes: $0.baseAddress!, bytesPerRow: bpr) }
-            let cb   = commandQueue.makeCommandBuffer()!
-            let blit = cb.makeBlitCommandEncoder()!
+            guard let cb   = commandQueue.makeCommandBuffer(),
+                  let blit = cb.makeBlitCommandEncoder() else { return }
             blit.copy(from: staging, sourceSlice:0, sourceLevel:0,
                       sourceOrigin: .init(x:0,y:0,z:0),
                       sourceSize: .init(width:simWidth,height:simHeight,depth:1),
@@ -278,9 +364,9 @@ final class Renderer {
             pixelFormat: .rgba32Float, width:simWidth, height:simHeight, mipmapped:false)
         sd.storageMode = .managed
         for tex in texA {
-            let read = device.makeTexture(descriptor: sd)!
-            var cb = commandQueue.makeCommandBuffer()!
-            var bl = cb.makeBlitCommandEncoder()!
+            guard let read = device.makeTexture(descriptor: sd),
+                  var cb = commandQueue.makeCommandBuffer(),
+                  var bl = cb.makeBlitCommandEncoder() else { return }
             bl.copy(from:tex,sourceSlice:0,sourceLevel:0,sourceOrigin:.init(x:0,y:0,z:0),
                     sourceSize:.init(width:simWidth,height:simHeight,depth:1),
                     to:read,destinationSlice:0,destinationLevel:0,destinationOrigin:.init(x:0,y:0,z:0))
@@ -290,10 +376,11 @@ final class Renderer {
             for i in 0..<(simWidth*simHeight) { if mask[i]>0 {
                 px[i*4+0]=1; px[i*4+1]=0; px[i*4+2]=0; px[i*4+3]=1
             }}
-            let write = device.makeTexture(descriptor: sd)!
+            guard let write = device.makeTexture(descriptor: sd) else { return }
             px.withUnsafeBytes { write.replace(region:region,mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:bpr) }
-            cb = commandQueue.makeCommandBuffer()!
-            bl = cb.makeBlitCommandEncoder()!
+            guard let cb2 = commandQueue.makeCommandBuffer(),
+                  let bl2 = cb2.makeBlitCommandEncoder() else { return }
+            cb = cb2; bl = bl2
             bl.copy(from:write,sourceSlice:0,sourceLevel:0,sourceOrigin:.init(x:0,y:0,z:0),
                     sourceSize:.init(width:simWidth,height:simHeight,depth:1),
                     to:tex,destinationSlice:0,destinationLevel:0,destinationOrigin:.init(x:0,y:0,z:0))
@@ -329,7 +416,7 @@ final class Renderer {
             var u = GsUniforms(screenWidth:Float(simWidth), screenHeight:Float(simHeight),
                                delta:Float(delta), feed:prefs.feed, kill:prefs.kill,
                                brush: SIMD2(-1,-1))
-            for i in 0..<8 {
+            for _ in 0..<8 {
                 encode(cb:cb, pipeline:digitalPipeline,
                        src:texA[pingA], dst:texA[1-pingA], mask:maskTexture, uniforms:&u)
                 pingA = 1 - pingA
