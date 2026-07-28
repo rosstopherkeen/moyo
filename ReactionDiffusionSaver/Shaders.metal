@@ -29,7 +29,34 @@ struct ThemeUniforms {
     float time;         // seconds since launch
     float delta;        // timestep
     float frame;        // frame counter (for init detection)
+    float seed;         // per-run random, decorrelates the initial pattern
 };
+
+// Cheap 2D hash for per-cell jitter in the seeding patterns.
+static float hash21(float2 p)
+{
+    p  = fract(p * float2(123.34f, 456.21f));
+    p += dot(p, p + 45.32f);
+    return fract(p.x * p.y);
+}
+
+// Shared initial condition for the theme kernels: a lattice of blobs whose
+// phase, per-cell radius and per-cell presence all depend on the run seed, so
+// no two launches start from the same field.
+static float seededLattice(uint2 gid, uint W, uint H, float scale, float seed)
+{
+    float2 uv   = float2(gid) / float2(W, H) * scale + seed * 7.13f;
+    float2 cell = floor(uv);
+    float  h    = hash21(cell + seed);
+    // Only a few gaps, and never a small blob. V = 0 is an absorbing state, so a
+    // sparsely seeded region simply dies and can never restart — with 22% of
+    // cells dropped and radii from 0.16, the centre of the tiled theme (whose
+    // feed/kill sit near the edge of viability) burned out into a permanent hole.
+    if (h < 0.08f) return 0.0f;
+    float  r    = mix(0.22f, 0.32f, hash21(cell * 1.7f + seed));
+    float2 p    = fract(uv);
+    return smoothstep(r, r - 0.10f, length(p - 0.5f));
+}
 
 struct DisplayUniforms {
     float4 color1;      // .rgb = colour, .a = threshold
@@ -387,8 +414,7 @@ kernel void gsTiledKernel(
     if (gid.x >= W || gid.y >= H) return;
 
     if (u.frame < 3.0f) {
-        float2 p = fract(float2(gid) / float2(W, H) * 5.0f);
-        float shade = smoothstep(0.3f, 0.2f, length(p - 0.5f));
+        float shade = seededLattice(gid, W, H, 5.0f, u.seed);
         dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);
         return;
     }
@@ -428,8 +454,7 @@ kernel void gsCellularKernel(
     if (gid.x >= W || gid.y >= H) return;
 
     if (u.frame < 3.0f) {
-        float2 p = fract(float2(gid) / float2(W, H) * 5.0f);
-        float shade = smoothstep(0.35f, 0.25f, length(p - 0.5f));
+        float shade = seededLattice(gid, W, H, 5.0f, u.seed + 3.7f);
         dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);
         return;
     }
@@ -477,6 +502,7 @@ struct WavesUniforms {
     float time;
     float delta;
     float frame;
+    float seed;
     int   step;
 };
 
@@ -493,7 +519,7 @@ kernel void gsWavesKernel(
 
     int initFrames = (u.step == 1) ? 100 : 10;
     if (u.frame < float(initFrames)) {
-        float2 uv2 = float2(gid) / float2(W, H) * 3.0f;
+        float2 uv2 = float2(gid) / float2(W, H) * 3.0f + u.seed * 5.31f;
         float2 ids = floor(uv2);
         uv2.x += 0.5f * ids.y;
         // Layer B's feed/kill are modulated by layer A's V: inside one of A's
@@ -502,8 +528,12 @@ kernel void gsWavesKernel(
         // own lethal zone and the layer dies for good. Stagger B half a cell so
         // its seed sits in A's gaps instead.
         if (u.step == 2) uv2 += 0.5f;
+        float2 cell = floor(uv2);
         uv2 = fract(uv2);
-        float shade = smoothstep(0.3f, 0.2f, length(uv2 - 0.5f));
+        // Jitter each cell's radius off the run seed so the two layers still
+        // interleave but the field differs from launch to launch.
+        float r = mix(0.17f, 0.28f, hash21(cell + u.seed + float(u.step)));
+        float shade = smoothstep(r, r - 0.10f, length(uv2 - 0.5f));
         dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);
         return;
     }

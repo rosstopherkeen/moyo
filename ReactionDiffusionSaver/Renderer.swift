@@ -44,12 +44,14 @@ struct ThemeUniforms {
     var time:  Float
     var delta: Float
     var frame: Float
+    var seed:  Float
 }
 
 struct WavesUniforms {
     var time:  Float
     var delta: Float
     var frame: Float
+    var seed:  Float
     var step:  Int32
 }
 
@@ -98,6 +100,11 @@ final class Renderer {
     private var lastFrameTime: CFTimeInterval = 0
     private var elapsedTime:   Float = 0
     private var frameCount:    Float = 0
+
+    /// Regenerated on every initializeSimulation so each run starts from a
+    /// different field. Drives both the CPU-side blob scatter below and the
+    /// lattice the theme kernels write during their own init frames.
+    private var runSeed: Float = 0
 
     // Cached sampler
     private var linearSampler: MTLSamplerState!
@@ -259,23 +266,36 @@ final class Renderer {
             }}
         }
 
+        var rng = SystemRandomNumberGenerator()
+        runSeed = Float.random(in: 0..<997, using: &rng)
+
         let cx = simWidth/2, cy = simHeight/2
         if template == .analogClock {
             // The analog clock's hands and hub are a hard wall that is rewritten
             // every iteration (see gsAnalogKernel). A centre seed sits inside that
             // wall and is erased before it can grow, leaving V=0 everywhere — an
             // absorbing state the simulation never escapes. Seed a ring outside
-            // the outermost hand instead (the seconds hand reaches 0.38 · minDim).
+            // the outermost hand instead (the seconds hand reaches 0.38 · minDim),
+            // with a random phase and per-blob jitter so no two runs match.
             let minDim = Float(min(simWidth, simHeight))
-            let radius = minDim * 0.45
-            for i in 0..<8 {
-                let a = Float(i) / 8.0 * 2.0 * .pi
+            let phase  = Float.random(in: 0..<(2 * .pi), using: &rng)
+            let count  = Int.random(in: 6...10, using: &rng)
+            for i in 0..<count {
+                let a = phase + Float(i) / Float(count) * 2.0 * .pi
+                      + Float.random(in: -0.18...0.18, using: &rng)
+                let radius = minDim * Float.random(in: 0.42...0.48, using: &rng)
                 seed(cx: cx + Int(cos(a) * radius),
                      cy: cy + Int(sin(a) * radius),
-                     r: 6)
+                     r: Int.random(in: 5...8, using: &rng))
             }
         } else {
-            seed(cx: cx, cy: cy, r: 6)
+            // Scatter blobs rather than a single fixed centre cluster, so the
+            // digital clock and any theme reaching this path differ per launch.
+            for _ in 0..<Int.random(in: 5...9, using: &rng) {
+                seed(cx: Int.random(in: 0..<simWidth,  using: &rng),
+                     cy: Int.random(in: 0..<simHeight, using: &rng),
+                     r: Int.random(in: 4...8, using: &rng))
+            }
         }
 
         upload(pixels: pixels, to: texA)
@@ -450,7 +470,7 @@ final class Renderer {
             }
 
         case .tiledRD:
-            var u = ThemeUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount)
+            var u = ThemeUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, seed:runSeed)
             for _ in 0..<11 {
                 encodeTheme(cb:cb, pipeline:tiledPipeline,
                             src:texA[pingA], dst:texA[1-pingA], uniforms:&u, groups:groups, tg:tg16)
@@ -458,7 +478,7 @@ final class Renderer {
             }
 
         case .cellularMembrane:
-            var u = ThemeUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount)
+            var u = ThemeUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, seed:runSeed)
             for _ in 0..<11 {
                 encodeTheme(cb:cb, pipeline:cellularPipeline,
                             src:texA[pingA], dst:texA[1-pingA], uniforms:&u, groups:groups, tg:tg16)
@@ -467,14 +487,14 @@ final class Renderer {
 
         case .reactionWaves:
             // Layer A: 8 iters
-            var uA = WavesUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, step:1)
+            var uA = WavesUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, seed:runSeed, step:1)
             for _ in 0..<8 {
                 encodeWaves(cb:cb, src:texA[pingA], dst:texA[1-pingA],
                             other:texB[pingB], uniforms:&uA, groups:groups, tg:tg16)
                 pingA = 1 - pingA
             }
             // Layer B: 8 iters, reads finalized layer A
-            var uB = WavesUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, step:2)
+            var uB = WavesUniforms(time:elapsedTime, delta:Float(delta), frame:frameCount, seed:runSeed, step:2)
             for _ in 0..<8 {
                 encodeWaves(cb:cb, src:texB[pingB], dst:texB[1-pingB],
                             other:texA[pingA], uniforms:&uB, groups:groups, tg:tg16)
