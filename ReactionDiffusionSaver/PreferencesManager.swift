@@ -1,6 +1,7 @@
 import AppKit
 import ScreenSaver
 import CoreText
+import QuartzCore
 import Foundation
 
 // ---------------------------------------------------------------------------
@@ -96,8 +97,40 @@ enum MacintoshPalette {
                        alpha:   1)
     }
 
+    /// The six hue tints, in wheel order, for the auto-cycle option.
+    static let cycleTints: [NSColor] = [red, orange, yellow, green, blue, purple]
+
+    /// Blend two tints in sRGB.
+    static func lerp(_ a: NSColor, _ b: NSColor, _ t: CGFloat) -> NSColor {
+        guard let x = a.usingColorSpace(.sRGB), let y = b.usingColorSpace(.sRGB) else { return a }
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        x.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        y.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return NSColor(srgbRed: r1 + (r2 - r1) * t,
+                       green:   g1 + (g2 - g1) * t,
+                       blue:    b1 + (b2 - b1) * t,
+                       alpha:   1)
+    }
+
+    /// Seconds spent travelling from one tint to the next.
+    static let cycleSecondsPerTint: Double = 15
+
+    /// The tint for a given wall-clock time, easing between adjacent tints and
+    /// wrapping around the wheel. Interpolating the tint and rebuilding the ramp
+    /// (rather than blending two finished ramps) keeps the gradient's shape fixed
+    /// and guarantees the cycle passes exactly through each Macintosh colour.
+    static func cyclingRamp(at time: Double) -> [(color: NSColor, threshold: Float)] {
+        let n   = Double(cycleTints.count)
+        let pos = (time / cycleSecondsPerTint).truncatingRemainder(dividingBy: n)
+        let i   = Int(pos)
+        let f   = CGFloat(pos - Double(i))
+        let eased = f * f * (3 - 2 * f)          // smoothstep — no velocity jump at the seams
+        return ramp(lerp(cycleTints[i], cycleTints[(i + 1) % cycleTints.count], eased))
+    }
+
     /// A phosphor ramp: bright core → tint → dimmed tint → black background.
-    private static func ramp(_ tint: NSColor) -> [(color: NSColor, threshold: Float)] {
+    static func ramp(_ tint: NSColor) -> [(color: NSColor, threshold: Float)] {
         [(shade(tint,  0.55), 0.00),
          (tint,               0.14),
          (shade(tint, -0.55), 0.32),
@@ -176,6 +209,7 @@ final class PreferencesManager {
         static let kill          = "rdKill"
         static let template      = "rdTemplate"
         static let clockVisible  = "rdClockVisible"
+        static let cycleColors   = "rdCycleColors"
     }
 
     // --- Gradient: up to 4 stops, each (r, g, b, threshold) -----------------
@@ -201,6 +235,8 @@ final class PreferencesManager {
     var kill: Float { didSet { save() } }
     var selectedTemplate: SaverTemplate { didSet { save() } }
     var clockVisible: Bool { didSet { save() } }
+    /// Ignore the saved stops and sweep the Macintosh tints continuously.
+    var cycleColors: Bool { didSet { save() } }
 
     // -----------------------------------------------------------------------
     private init() {
@@ -232,6 +268,7 @@ final class PreferencesManager {
         kill                 = 0.056
         selectedTemplate     = .digitalClock
         clockVisible         = true
+        cycleColors          = false
 
         load()
     }
@@ -268,6 +305,7 @@ final class PreferencesManager {
         defaults.set(Double(kill), forKey: Key.kill)
         defaults.set(selectedTemplate.rawValue, forKey: Key.template)
         defaults.set(clockVisible, forKey: Key.clockVisible)
+        defaults.set(cycleColors,  forKey: Key.cycleColors)
 
         // ScreenSaverDefaults writes through CFPreferences, which flushes lazily.
         // The config sheet's host process is frequently torn down immediately
@@ -321,6 +359,9 @@ final class PreferencesManager {
         if rawValue(forKey: Key.clockVisible) != nil {
             clockVisible = bool(forKey: Key.clockVisible)
         }
+        if rawValue(forKey: Key.cycleColors) != nil {
+            cycleColors = bool(forKey: Key.cycleColors)
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -334,7 +375,13 @@ final class PreferencesManager {
             return SIMD4<Float>(Float(r), Float(g), Float(b), threshold)
         }
 
-        let stops = gradientStops
+        // When cycling, the saved stops are ignored and the ramp is driven off a
+        // wall clock. CACurrentMediaTime is monotonic and independent of the
+        // simulation, so the colour keeps drifting smoothly across template
+        // changes and renderer rebuilds instead of snapping back.
+        let stops = cycleColors
+            ? MacintoshPalette.cyclingRamp(at: CACurrentMediaTime())
+            : gradientStops
         return DisplayUniforms(
             color1: toSIMD(stops[safe: 0]?.color ?? .white,  threshold: stops[safe: 0]?.threshold ?? 0.0),
             color2: toSIMD(stops[safe: 1]?.color ?? .black,  threshold: stops[safe: 1]?.threshold ?? 0.2),

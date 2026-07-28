@@ -7,6 +7,10 @@ and **Reaction Waves**. Colours, gradient thresholds, clock font and clock visib
 configurable from the Options… sheet, including a set of palette presets taken from the
 macOS Tahoe *Macintosh* wallpaper tints.
 
+Tick **Cycle through all Macintosh colours** to sweep red → orange → yellow → green →
+blue → purple continuously, 15s per colour. The sweep is driven off a monotonic wall
+clock, so it keeps drifting smoothly across template changes rather than restarting.
+
 Requires macOS 13 (Ventura) or later. Apple Silicon only.
 
 ## Build

@@ -16,6 +16,7 @@ final class ConfigSheetController: NSWindowController {
 
     // Gradient rows (4 stops)
     private var presetPopup:   NSPopUpButton!
+    private var cycleCheckbox: NSButton!
     private var colorWells:    [NSColorWell] = []
     private var threshSliders: [NSSlider]    = []
     private var threshLabels:  [NSTextField] = []
@@ -176,6 +177,17 @@ final class ConfigSheetController: NSWindowController {
         popup.action = #selector(presetChanged(_:))
         view.addSubview(popup)
         presetPopup = popup
+        y -= 28
+
+        let cycle = NSButton(checkboxWithTitle: "Cycle through all Macintosh colours",
+                             target: self, action: #selector(cycleColorsChanged(_:)))
+        cycle.frame = NSRect(x: 16, y: y, width: 320, height: 20)
+        view.addSubview(cycle)
+        cycleCheckbox = cycle
+        y -= 18
+        addHintLabel("Sweeps red → orange → yellow → green → blue → purple, "
+                     + "\(Int(MacintoshPalette.cycleSecondsPerTint))s per colour. Overrides the stops below.",
+                     y: y - 12, to: view)
         y -= 30
 
         addSectionLabel("Pattern Colors", y: y, to: view)
@@ -337,6 +349,8 @@ final class ConfigSheetController: NSWindowController {
 
         applyStops(prefs.gradientStops)
         selectMatchingPreset(for: prefs.gradientStops)
+        cycleCheckbox.state = prefs.cycleColors ? .on : .off
+        updateColorControlsEnabled()
 
         fontColorWell.color = prefs.fontColor
         currentCategory     = prefs.selectedFontCategory
@@ -349,6 +363,7 @@ final class ConfigSheetController: NSWindowController {
         prefs.gradientStops = (0..<4).map { i in
             (color: colorWells[i].color, threshold: Float(threshSliders[i].doubleValue))
         }
+        prefs.cycleColors          = cycleCheckbox.state == .on
         prefs.fontColor            = fontColorWell.color
         prefs.selectedFontCategory = currentCategory
         prefs.selectedTemplate     = selectedTemplate
@@ -420,6 +435,19 @@ final class ConfigSheetController: NSWindowController {
         guard i < threshLabels.count else { return }
         threshLabels[i].stringValue = String(format: "%.2f", sender.doubleValue)
         presetPopup.selectItem(at: 0)
+    }
+
+    @objc private func cycleColorsChanged(_ sender: NSButton) {
+        updateColorControlsEnabled()
+    }
+
+    /// The stop editors do nothing while cycling drives the gradient — grey them
+    /// out rather than letting them look live.
+    private func updateColorControlsEnabled() {
+        let manual = cycleCheckbox.state != .on
+        presetPopup.isEnabled = manual
+        for w in colorWells    { w.isEnabled = manual }
+        for s in threshSliders { s.isEnabled = manual }
     }
 
     @objc private func presetChanged(_ sender: NSPopUpButton) {
