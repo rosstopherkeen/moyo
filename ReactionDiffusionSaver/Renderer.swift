@@ -347,7 +347,11 @@ final class Renderer {
         var mask = [UInt8](repeating: 0, count: simWidth*simHeight)
         for sy in 0..<simHeight { for sx in 0..<simWidth {
             let dx = sx*dW/simWidth; let dy = sy*dH/simHeight
-            mask[sy*simWidth+sx] = ptr[dy*dW+dx] > 127 ? 1 : 0
+            // 255, not 1: maskTexture is .r8Unorm, so the shader sees the byte
+            // normalised to [0,1]. A byte of 1 reads as 0.0039 and never passes
+            // gsKernel's `> 0.5` wall test, so the digits were stamped into the
+            // field once by patchWallPixels and then dissolved by the reaction.
+            mask[sy*simWidth+sx] = ptr[dy*dW+dx] > 127 ? 255 : 0
         }}
         mask.withUnsafeBytes {
             maskTexture.replace(region: MTLRegionMake2D(0,0,simWidth,simHeight),
