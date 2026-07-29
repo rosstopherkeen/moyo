@@ -504,8 +504,22 @@ kernel void gsCellularKernel(
 
     // "Holes" preset (pmneila) — closed cell-like domains, with the reference
     // diffusion pair rather than the ad-hoc 0.15 / 0.040.
-    const float f  = 0.039f;
-    const float k  = 0.058f;
+    //
+    // feed/kill drift slowly so the lattice never settles. Unlike Tiled Waves,
+    // this theme's parameters are spatially uniform, so a global drift moves the
+    // entire field out of the viable band together and it floods to solid. The
+    // phase therefore varies across the frame as well as in time: neighbouring
+    // regions sit at different points in the cycle, cells keep splitting and
+    // merging, and the field as a whole stays stable. Amplitude is a third of
+    // the tiled theme's for the same reason.
+    float2 pn    = float2(gid) / float2(W, H);
+    float  phase = u.time * 0.5f + (pn.x + pn.y * 0.7f) * 3.0f;
+    // One-sided: feed only ever moves down from the preset and kill only up.
+    // A symmetric swing floods the field — raising feed or lowering kill pushes
+    // it past the point where V fills everywhere, and that state is stable, so it
+    // never comes back. Drifting only towards the sparser side keeps it churning.
+    float f = 0.039f - (0.5f + 0.5f * cos(phase)) * 0.0020f;
+    float k = 0.058f + (0.5f + 0.5f * sin(phase)) * 0.0015f;
     const float2 D = float2(0.2097f, 0.105f);
 
     float2 rdv = src.read(gid).rg;

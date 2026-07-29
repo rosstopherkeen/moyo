@@ -521,10 +521,11 @@ final class Renderer {
             renc.setFragmentTexture(texA[pingA], index:0)
             renc.setFragmentTexture(texB[pingB], index:1)
         } else {
-            // Tiled Waves reads inverted: reaction structures take the bright end
-            // of the ramp, background the dark end.
-            renc.setRenderPipelineState(template == .tiledRD ? invertedRenderPipeline
-                                                             : standardRenderPipeline)
+            // Tiled Waves and Cellular Membrane read inverted: reaction
+            // structures take the bright end of the ramp, background the dark end.
+            let reversed = (template == .tiledRD || template == .cellularMembrane)
+            renc.setRenderPipelineState(reversed ? invertedRenderPipeline
+                                                 : standardRenderPipeline)
             renc.setFragmentTexture(texA[pingA], index:0)
         }
         // Tiled Waves reads inverted: the reaction structures take the bright end
