@@ -81,6 +81,7 @@ final class Renderer {
     // Render pipelines
     private var standardRenderPipeline: MTLRenderPipelineState!
     private var wavesRenderPipeline:    MTLRenderPipelineState!
+    private var invertedRenderPipeline: MTLRenderPipelineState!
 
     // Ping-pong textures for main simulation
     private var texA: [MTLTexture] = []   // pair for layer A / all single-layer themes
@@ -181,6 +182,7 @@ final class Renderer {
               let cellular = compute("gsCellularKernel"),
               let waves    = compute("gsWavesKernel"),
               let standardRender = render("vertexShader", "fragmentShader"),
+              let invertedRender = render("vertexShader", "invertedFragmentShader"),
               let wavesRender    = render("vertexShader", "wavesFragmentShader") else { return false }
 
         digitalPipeline  = digital
@@ -190,6 +192,7 @@ final class Renderer {
         wavesPipeline    = waves
 
         standardRenderPipeline = standardRender
+        invertedRenderPipeline = invertedRender
         wavesRenderPipeline    = wavesRender
         return true
     }
@@ -445,7 +448,9 @@ final class Renderer {
             var u = GsUniforms(screenWidth:Float(simWidth), screenHeight:Float(simHeight),
                                delta:Float(delta), feed:prefs.feed, kill:prefs.kill,
                                brush: SIMD2(-1,-1))
-            for _ in 0..<8 {
+            // 4 iterations per frame rather than 8: the pattern evolves at about
+            // half the rate, which reads as a calmer background behind the clock.
+            for _ in 0..<4 {
                 encode(cb:cb, pipeline:digitalPipeline,
                        src:texA[pingA], dst:texA[1-pingA], mask:maskTexture, uniforms:&u)
                 pingA = 1 - pingA
@@ -516,9 +521,16 @@ final class Renderer {
             renc.setFragmentTexture(texA[pingA], index:0)
             renc.setFragmentTexture(texB[pingB], index:1)
         } else {
-            renc.setRenderPipelineState(standardRenderPipeline)
+            // Tiled Waves reads inverted: reaction structures take the bright end
+            // of the ramp, background the dark end.
+            renc.setRenderPipelineState(template == .tiledRD ? invertedRenderPipeline
+                                                             : standardRenderPipeline)
             renc.setFragmentTexture(texA[pingA], index:0)
         }
+        // Tiled Waves reads inverted: the reaction structures take the bright end
+        // of the ramp and the background the dark end, rather than the reverse.
+        // Reversing the colours while leaving the thresholds ascending does that
+        // without touching the shader or the user's saved palette.
         var du = displayUniforms
         renc.setFragmentBytes(&du, length:MemoryLayout<DisplayUniforms>.size, index:0)
         renc.setFragmentSamplerState(linearSampler, index:0)

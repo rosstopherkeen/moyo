@@ -73,6 +73,40 @@ struct VertexOut {
     float4 position [[position]];
     float2 texCoord;
 };
+// Clamp helper (Metal doesn't support lambdas)
+static uint2 clampCoord(int x, int y, uint W, uint H) {
+    return uint2(uint(clamp(x, 0, int(W)-1)), uint(clamp(y, 0, int(H)-1)));
+}
+
+// 5×5 anisotropic Laplacian from gist (wider stencil than simple 4-neighbour)
+static float2 laplacian5(texture2d<float, access::read> tex,
+                          uint2 gid, uint W, uint H)
+{
+    int x = int(gid.x), y = int(gid.y);
+
+    float2 sum = float2(0);
+    // Row y-2
+    sum += tex.read(clampCoord(x,   y-2, W, H)).rg * 0.25f;
+    // Row y-1
+    sum += tex.read(clampCoord(x-1, y-1, W, H)).rg * 0.25f;
+    sum += tex.read(clampCoord(x,   y-1, W, H)).rg * 0.50f;
+    sum += tex.read(clampCoord(x+1, y-1, W, H)).rg * 0.25f;
+    // Row y (excluding centre)
+    sum += tex.read(clampCoord(x-2, y,   W, H)).rg * 0.25f;
+    sum += tex.read(clampCoord(x-1, y,   W, H)).rg * 0.50f;
+    sum += tex.read(clampCoord(x+1, y,   W, H)).rg * 0.50f;
+    sum += tex.read(clampCoord(x+2, y,   W, H)).rg * 0.25f;
+    // Row y+1
+    sum += tex.read(clampCoord(x-1, y+1, W, H)).rg * 0.25f;
+    sum += tex.read(clampCoord(x,   y+1, W, H)).rg * 0.50f;
+    sum += tex.read(clampCoord(x+1, y+1, W, H)).rg * 0.25f;
+    // Row y+2
+    sum += tex.read(clampCoord(x,   y+2, W, H)).rg * 0.25f;
+    // Centre weight = -4
+    sum -= tex.read(gid).rg * 4.0f;
+    return sum;
+}
+
 
 // ---------------------------------------------------------------------------
 // Gray-Scott compute kernel
@@ -104,24 +138,24 @@ kernel void gsKernel(
         return;
     }
 
-    // --- Clamped-edge neighbour fetch (replicates ClampToEdge) ---------------
-    uint2 L = uint2(gid.x == 0u   ? 0u   : gid.x - 1u, gid.y);
-    uint2 R = uint2(gid.x == W-1u ? W-1u : gid.x + 1u, gid.y);
-    uint2 D = uint2(gid.x, gid.y == 0u   ? 0u   : gid.y - 1u);
-    uint2 Up = uint2(gid.x, gid.y == H-1u ? H-1u : gid.y + 1u);
+    float2 uv = src.read(gid).rg;
 
-    float2 uv  = src.read(gid).rg;
-    float2 uv0 = src.read(L).rg;
-    float2 uv1 = src.read(R).rg;
-    float2 uv2 = src.read(D).rg;
-    float2 uv3 = src.read(Up).rg;
-
-    // --- Laplacian (5-point stencil, exact match to GLSL) --------------------
-    float2 lapl = uv0 + uv1 + uv2 + uv3 - 4.0f * uv;
+    // --- Laplacian -----------------------------------------------------------
+    // The wide 5x5 stencil the analog clock uses, rather than the reference's
+    // 4-neighbour one. It lengthens the pattern wavelength, which turns the
+    // dots-and-holes field into the flowing labyrinth the analog template has.
+    float2 lapl = laplacian5(src, gid, W, H);
 
     // --- Gray-Scott reaction equations (constants from reference) ------------
-    float du = 0.2097f * lapl.r - uv.r * uv.g * uv.g + u.feed * (1.0f - uv.r);
-    float dv = 0.105f  * lapl.g + uv.r * uv.g * uv.g - (u.feed + u.kill) * uv.g;
+    // Same chemistry as the analog clock's open space — the "Default" preset
+    // (f 0.037, k 0.060), which forms the clean flowing labyrinth. The stored
+    // feed/kill are "Chaos and holes" (0.034 / 0.056) and give a scattered
+    // dots-and-blobs field instead; they are not exposed in the UI anyway.
+    const float feed = 0.037f;
+    const float kill = 0.060f;
+
+    float du = 0.2097f * lapl.r - uv.r * uv.g * uv.g + feed * (1.0f - uv.r);
+    float dv = 0.105f  * lapl.g + uv.r * uv.g * uv.g - (feed + kill) * uv.g;
 
     float2 result = clamp(uv + u.delta * float2(du, dv), 0.0f, 1.0f);
 
@@ -166,13 +200,10 @@ vertex VertexOut vertexShader(uint vertexID [[vertex_id]])
 // Port of screenFragmentShader. Uses sequential (non-exclusive) if-statements
 // so later matching conditions overwrite earlier ones — exact GLSL semantics.
 
-fragment float4 fragmentShader(
-    VertexOut                in         [[stage_in]],
-    texture2d<float>         tSource    [[texture(0)]],
-    constant DisplayUniforms& du        [[buffer(0)]],
-    sampler                  texSampler [[sampler(0)]])
+static float3 rampColor(float value, float4 c1, float4 c2, float4 c3, float4 c4)
 {
-    float value = tSource.sample(texSampler, in.texCoord).g;
+    // Local alias so the ramp body below reads the same as the original port.
+    DisplayUniforms du; du.color1 = c1; du.color2 = c2; du.color3 = c3; du.color4 = c4;
 
     float a;
     float3 col = du.color1.rgb; // fallback
@@ -198,7 +229,45 @@ fragment float4 fragmentShader(
     if (value > du.color4.a)
         col = du.color4.rgb;
 
-    return float4(col, 1.0f);
+    return col;
+}
+
+fragment float4 fragmentShader(
+    VertexOut                in         [[stage_in]],
+    texture2d<float>         tSource    [[texture(0)]],
+    constant DisplayUniforms& du        [[buffer(0)]],
+    sampler                  texSampler [[sampler(0)]])
+{
+    float value = tSource.sample(texSampler, in.texCoord).g;
+    return float4(rampColor(value, du.color1, du.color2, du.color3, du.color4), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Inverted display — same ramp, mirrored field
+// ---------------------------------------------------------------------------
+// Reversing the stop colours instead would look right only for a palette of four
+// distinct colours. With the default palette (white plus three blacks) it
+// collapses to a single hard step at the last threshold, and since the field's V
+// lives almost entirely inside the first stop's range the whole frame lands on
+// one side of it. Mirroring the value about the ramp's span keeps every stop in
+// play: background V≈0 maps to the top of the ramp, structures to the bottom.
+
+fragment float4 invertedFragmentShader(
+    VertexOut                in         [[stage_in]],
+    texture2d<float>         tSource    [[texture(0)]],
+    constant DisplayUniforms& du        [[buffer(0)]],
+    sampler                  texSampler [[sampler(0)]])
+{
+    // Stop colours swapped end-for-end, thresholds left where they are, so the
+    // ramp runs dark→bright instead of bright→dark. The palette is otherwise
+    // untouched, so a Macintosh preset keeps its hue: Macintosh Blue reads as
+    // black → dark blue → blue → light blue.
+    float value = tSource.sample(texSampler, in.texCoord).g;
+    return float4(rampColor(value,
+                            float4(du.color4.rgb, du.color1.a),
+                            float4(du.color3.rgb, du.color2.a),
+                            float4(du.color2.rgb, du.color3.a),
+                            float4(du.color1.rgb, du.color4.a)), 1.0f);
 }
 
 // ---------------------------------------------------------------------------
@@ -246,39 +315,6 @@ static float2 analogClockFields(float2 uv,
     return float2(field, feedField);
 }
 
-// Clamp helper (Metal doesn't support lambdas)
-static uint2 clampCoord(int x, int y, uint W, uint H) {
-    return uint2(uint(clamp(x, 0, int(W)-1)), uint(clamp(y, 0, int(H)-1)));
-}
-
-// 5×5 anisotropic Laplacian from gist (wider stencil than simple 4-neighbour)
-static float2 laplacian5(texture2d<float, access::read> tex,
-                          uint2 gid, uint W, uint H)
-{
-    int x = int(gid.x), y = int(gid.y);
-
-    float2 sum = float2(0);
-    // Row y-2
-    sum += tex.read(clampCoord(x,   y-2, W, H)).rg * 0.25f;
-    // Row y-1
-    sum += tex.read(clampCoord(x-1, y-1, W, H)).rg * 0.25f;
-    sum += tex.read(clampCoord(x,   y-1, W, H)).rg * 0.50f;
-    sum += tex.read(clampCoord(x+1, y-1, W, H)).rg * 0.25f;
-    // Row y (excluding centre)
-    sum += tex.read(clampCoord(x-2, y,   W, H)).rg * 0.25f;
-    sum += tex.read(clampCoord(x-1, y,   W, H)).rg * 0.50f;
-    sum += tex.read(clampCoord(x+1, y,   W, H)).rg * 0.50f;
-    sum += tex.read(clampCoord(x+2, y,   W, H)).rg * 0.25f;
-    // Row y+1
-    sum += tex.read(clampCoord(x-1, y+1, W, H)).rg * 0.25f;
-    sum += tex.read(clampCoord(x,   y+1, W, H)).rg * 0.50f;
-    sum += tex.read(clampCoord(x+1, y+1, W, H)).rg * 0.25f;
-    // Row y+2
-    sum += tex.read(clampCoord(x,   y+2, W, H)).rg * 0.25f;
-    // Centre weight = -4
-    sum -= tex.read(gid).rg * 4.0f;
-    return sum;
-}
 
 // ---------------------------------------------------------------------------
 // Analog clock Gray-Scott compute kernel
@@ -454,7 +490,14 @@ kernel void gsCellularKernel(
     if (gid.x >= W || gid.y >= H) return;
 
     if (u.frame < 3.0f) {
-        float shade = seededLattice(gid, W, H, 5.0f, u.seed + 3.7f);
+        // Grown from the centre rather than tiled: one blob, slightly off-centre
+        // and slightly resized per run, that the reaction expands outwards from.
+        float2 c   = float2(0.5f) + (float2(hash21(float2(u.seed, 1.0f)),
+                                            hash21(float2(2.0f, u.seed))) - 0.5f) * 0.10f;
+        float2 p   = float2(gid) / float2(W, H) - c;
+        p.x *= float(W) / float(H);                 // keep the seed circular
+        float  rad = mix(0.035f, 0.055f, hash21(float2(u.seed, u.seed)));
+        float shade = smoothstep(rad, rad * 0.6f, length(p));
         dst.write(float4(1.0f - shade, shade, 0.0f, 1.0f), gid);
         return;
     }
@@ -519,7 +562,18 @@ kernel void gsWavesKernel(
 
     int initFrames = (u.step == 1) ? 100 : 10;
     if (u.frame < float(initFrames)) {
-        float2 uv2 = float2(gid) / float2(W, H) * 3.0f + u.seed * 5.31f;
+        // Rotate the lattice by a per-run angle before tiling. Offsetting alone
+        // only shifts a periodic pattern's phase — the rows stayed horizontal and
+        // in the same place every launch. Rotating changes the actual geometry,
+        // and a varying scale changes the band spacing too.
+        float  ang = hash21(float2(u.seed, 11.0f)) * 6.2831853f;
+        float  cs  = cos(ang), sn = sin(ang);
+        float2 q   = float2(gid) / float2(W, H) - 0.5f;
+        q.x *= float(W) / float(H);
+        q   = float2(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
+
+        float  scale = mix(2.4f, 3.6f, hash21(float2(19.0f, u.seed)));
+        float2 uv2 = q * scale + u.seed * 5.31f;
         float2 ids = floor(uv2);
         uv2.x += 0.5f * ids.y;
         // Layer B's feed/kill are modulated by layer A's V: inside one of A's

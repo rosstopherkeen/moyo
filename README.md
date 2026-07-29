@@ -46,7 +46,7 @@ diffusion `dU = 0.2097`, `dV = 0.105`, and a timestep capped at `0.8`.
 
 | Template | Preset | feed | kill |
 | --- | --- | --- | --- |
-| Digital Clock | Chaos and holes | 0.034 | 0.056 |
+| Digital Clock | Default | 0.037 | 0.060 |
 | Analog Clock | Default → Moving spots near the hands | 0.037 → 0.014 | 0.060 → 0.054 |
 | Tiled Waves | Holes → Mazes, radially | 0.039 → 0.029 | 0.058 → 0.057 |
 | Cellular Membrane | Holes | 0.039 | 0.058 |
@@ -55,6 +55,10 @@ diffusion `dU = 0.2097`, `dV = 0.105`, and a timestep capped at `0.8`.
 The timestep cap matters: explicit Euler with a Laplacian of centre weight −4 is
 stable only while `delta · d · 4 < 1`. Anything above that diverges to NaN and the
 field dies permanently.
+
+Tiled Waves draws with the palette's stop colours reversed — thresholds unchanged,
+so the ramp runs dark→bright and the chosen Macintosh hue is preserved. Every
+other template uses the palette as configured.
 
 ## Credits
 
