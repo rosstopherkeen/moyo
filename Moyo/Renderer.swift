@@ -12,10 +12,10 @@ import os.log
 // surface an error to the user — a failure just looks like "the screensaver
 // doesn't work". Log to a dedicated subsystem instead so problems are visible:
 //
-//   log stream --predicate 'subsystem == "com.rosskeen.ReactionDiffusionSaver"'
+//   log stream --predicate 'subsystem == "com.rosskeen.Moyo"'
 // ---------------------------------------------------------------------------
 
-let saverLog = Logger(subsystem: "com.rosskeen.ReactionDiffusionSaver", category: "saver")
+let saverLog = Logger(subsystem: "com.rosskeen.Moyo", category: "saver")
 
 // ---------------------------------------------------------------------------
 // Uniform structs — must mirror Shaders.metal exactly

@@ -1,4 +1,4 @@
-# ReactionDiffusionSaver
+# Moyo
 
 A macOS screensaver running a Gray-Scott reaction-diffusion simulation in Metal.
 
@@ -19,12 +19,12 @@ Requires macOS 13 (Ventura) or later. Apple Silicon only.
 ./build.sh
 ```
 
-Produces `dist/ReactionDiffusionSaver.saver`, ad-hoc signed.
+Produces `dist/Moyo.saver`, ad-hoc signed.
 
 ## Install
 
 ```bash
-cp -R dist/ReactionDiffusionSaver.saver ~/Library/Screen\ Savers/
+cp -R dist/Moyo.saver ~/Library/Screen\ Savers/
 ```
 
 Then pick it in System Settings → Screen Saver.
@@ -35,7 +35,7 @@ The screensaver runs inside `legacyScreenSaver`, which has no way to surface an 
 so it logs to its own subsystem instead:
 
 ```bash
-log stream --predicate 'subsystem == "com.rosskeen.ReactionDiffusionSaver"' --level debug
+log stream --predicate 'subsystem == "com.rosskeen.Moyo"' --level debug
 ```
 
 ## Simulation parameters
@@ -64,5 +64,4 @@ other template uses the palette as configured.
 
 Gray-Scott parameters and equations follow
 [pmneila/jsexp](https://github.com/pmneila/jsexp). Originally ported from
-[Daniel Givens' CodePen](https://codepen.io/danielgivens/pen/dJBPgG), kept in
-`_codepen_reference/`.
+[Daniel Givens' CodePen](https://codepen.io/danielgivens/pen/dJBPgG).

@@ -412,7 +412,7 @@ final class PreferencesManager {
     /// the renderer both run in that same process, so they agree on the path.
     var fontsDirectory: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("ReactionDiffusionSaver/fonts", isDirectory: true)
+        return appSupport.appendingPathComponent("Moyo/fonts", isDirectory: true)
     }
 
     func fontFileURL(for name: String) -> URL {

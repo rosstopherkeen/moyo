@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		AA100001 /* ReactionDiffusionSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA200001 /* ReactionDiffusionSaver.swift */; };
+		AA100001 /* MoyoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA200001 /* MoyoView.swift */; };
 		AA100002 /* Renderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA200002 /* Renderer.swift */; };
 		AA100003 /* PreferencesManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA200003 /* PreferencesManager.swift */; };
 		AA100004 /* ConfigSheetController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA200004 /* ConfigSheetController.swift */; };
@@ -20,7 +20,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		AA200001 /* ReactionDiffusionSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionDiffusionSaver.swift; sourceTree = "<group>"; };
+		AA200001 /* MoyoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoyoView.swift; sourceTree = "<group>"; };
 		AA200002 /* Renderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Renderer.swift; sourceTree = "<group>"; };
 		AA200003 /* PreferencesManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesManager.swift; sourceTree = "<group>"; };
 		AA200004 /* ConfigSheetController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigSheetController.swift; sourceTree = "<group>"; };
@@ -30,7 +30,7 @@
 		AA200011 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
 		AA200012 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		AA200013 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
-		AA200020 /* ReactionDiffusionSaver.saver */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ReactionDiffusionSaver.saver; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA200020 /* Moyo.saver */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Moyo.saver; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -51,23 +51,23 @@
 		AA400001 /* main group */ = {
 			isa = PBXGroup;
 			children = (
-				AA400002 /* ReactionDiffusionSaver */,
+				AA400002 /* Moyo */,
 				AA400003 /* Frameworks */,
 				AA400004 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		AA400002 /* ReactionDiffusionSaver */ = {
+		AA400002 /* Moyo */ = {
 			isa = PBXGroup;
 			children = (
-				AA200001 /* ReactionDiffusionSaver.swift */,
+				AA200001 /* MoyoView.swift */,
 				AA200002 /* Renderer.swift */,
 				AA200003 /* PreferencesManager.swift */,
 				AA200004 /* ConfigSheetController.swift */,
 				AA200005 /* Shaders.metal */,
 				AA200006 /* Info.plist */,
 			);
-			path = ReactionDiffusionSaver;
+			path = Moyo;
 			sourceTree = "<group>";
 		};
 		AA400003 /* Frameworks */ = {
@@ -84,7 +84,7 @@
 		AA400004 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AA200020 /* ReactionDiffusionSaver.saver */,
+				AA200020 /* Moyo.saver */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -92,9 +92,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		AA500001 /* ReactionDiffusionSaver */ = {
+		AA500001 /* Moyo */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA600001 /* Build configuration list for PBXNativeTarget "ReactionDiffusionSaver" */;
+			buildConfigurationList = AA600001 /* Build configuration list for PBXNativeTarget "Moyo" */;
 			buildPhases = (
 				AA300002 /* Sources */,
 				AA300001 /* Frameworks */,
@@ -104,9 +104,9 @@
 			);
 			dependencies = (
 			);
-			name = ReactionDiffusionSaver;
-			productName = ReactionDiffusionSaver;
-			productReference = AA200020 /* ReactionDiffusionSaver.saver */;
+			name = Moyo;
+			productName = Moyo;
+			productReference = AA200020 /* Moyo.saver */;
 			productType = "com.apple.product-type.bundle";
 		};
 /* End PBXNativeTarget section */
@@ -119,7 +119,7 @@
 				LastUpgradeCheck = 1500;
 				ORGANIZATIONNAME = "Example";
 			};
-			buildConfigurationList = AA600002 /* Build configuration list for PBXProject "ReactionDiffusionSaver" */;
+			buildConfigurationList = AA600002 /* Build configuration list for PBXProject "Moyo" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -132,7 +132,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				AA500001 /* ReactionDiffusionSaver */,
+				AA500001 /* Moyo */,
 			);
 		};
 /* End PBXProject section */
@@ -152,7 +152,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AA100001 /* ReactionDiffusionSaver.swift in Sources */,
+				AA100001 /* MoyoView.swift in Sources */,
 				AA100002 /* Renderer.swift in Sources */,
 				AA100003 /* PreferencesManager.swift in Sources */,
 				AA100004 /* ConfigSheetController.swift in Sources */,
@@ -176,7 +176,7 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = ReactionDiffusionSaver/Info.plist;
+				INFOPLIST_FILE = Moyo/Info.plist;
 				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -186,7 +186,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.rosskeen.ReactionDiffusionSaver";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.rosskeen.Moyo";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -209,7 +209,7 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = ReactionDiffusionSaver/Info.plist;
+				INFOPLIST_FILE = Moyo/Info.plist;
 				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -218,7 +218,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MTL_FAST_MATH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.rosskeen.ReactionDiffusionSaver";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.rosskeen.Moyo";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -342,7 +342,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		AA600001 /* Build configuration list for PBXNativeTarget "ReactionDiffusionSaver" */ = {
+		AA600001 /* Build configuration list for PBXNativeTarget "Moyo" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA800001 /* Debug */,
@@ -351,7 +351,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA600002 /* Build configuration list for PBXProject "ReactionDiffusionSaver" */ = {
+		AA600002 /* Build configuration list for PBXProject "Moyo" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA800003 /* Debug */,

@@ -7,11 +7,11 @@
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.rosskeen.ReactionDiffusionSaver</string>
+	<string>com.rosskeen.Moyo</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ReactionDiffusionSaver</string>
+	<string>Moyo</string>
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
@@ -19,11 +19,11 @@
 	<key>CFBundleVersion</key>
 	<string>2</string>
 	<!-- Must match the @objc(...) name on the ScreenSaverView subclass, NOT the
-	     Module.Class form. The class carries @objc(ReactionDiffusionSaver), which
+	     Module.Class form. The class carries @objc(MoyoView), which
 	     replaces its Objective-C runtime name, so a Module.Class value here fails
 	     to resolve and the saver never loads. -->
 	<key>NSPrincipalClass</key>
-	<string>ReactionDiffusionSaver</string>
+	<string>MoyoView</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

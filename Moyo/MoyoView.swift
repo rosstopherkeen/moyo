@@ -6,15 +6,15 @@ import CoreVideo
 import CoreText
 
 // ---------------------------------------------------------------------------
-// ReactionDiffusionSaver — ScreenSaverView driving Metal via CVDisplayLink
+// MoyoView — ScreenSaverView driving Metal via CVDisplayLink
 //
 // Black-screen root-fix: do NOT override makeBackingLayer(). Instead add a
 // CAMetalLayer as a plain sublayer in startAnimation(). CVDisplayLink drives
 // rendering on a background thread; we hop to main for nextDrawable().
 // ---------------------------------------------------------------------------
 
-@objc(ReactionDiffusionSaver)
-final class ReactionDiffusionSaver: ScreenSaverView {
+@objc(MoyoView)
+final class MoyoView: ScreenSaverView {
 
     // Metal
     private var metalLayer:    CAMetalLayer?
@@ -164,7 +164,7 @@ final class ReactionDiffusionSaver: ScreenSaverView {
         guard let dl = displayLink else { return }
 
         CVDisplayLinkSetOutputCallback(dl, { _, _, _, _, _, ctx -> CVReturn in
-            let saver = Unmanaged<ReactionDiffusionSaver>.fromOpaque(ctx!).takeUnretainedValue()
+            let saver = Unmanaged<MoyoView>.fromOpaque(ctx!).takeUnretainedValue()
             saver.renderFrame()
             return kCVReturnSuccess
         }, Unmanaged.passUnretained(self).toOpaque())

@@ -1,11 +1,13 @@
 #!/bin/bash
-# Build ReactionDiffusionSaver.saver into dist/ and sign it ad-hoc.
+# Build Moyo.saver into dist/ and sign it ad-hoc.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-PROJECT="ReactionDiffusionSaver.xcodeproj"
-TARGET="ReactionDiffusionSaver"
+PROJECT="Moyo.xcodeproj"
+TARGET="Moyo"
+# The ScreenSaverView subclass's @objc name; NSPrincipalClass must match it.
+PRINCIPAL="MoyoView"
 CONFIG="Release"
 DERIVED="build"
 PRODUCT="$DERIVED/Build/Products/$CONFIG/$TARGET.saver"
@@ -40,9 +42,9 @@ codesign --verify --deep --strict "dist/$TARGET.saver"
     || { echo "error: default.metallib missing from bundle"; exit 1; }
 
 # NSPrincipalClass must be the bare @objc name, not Module.Class.
-PRINCIPAL=$(/usr/libexec/PlistBuddy -c "Print :NSPrincipalClass" "dist/$TARGET.saver/Contents/Info.plist")
-[ "$PRINCIPAL" = "$TARGET" ] \
-    || { echo "error: NSPrincipalClass is '$PRINCIPAL', expected '$TARGET'"; exit 1; }
+FOUND=$(/usr/libexec/PlistBuddy -c "Print :NSPrincipalClass" "dist/$TARGET.saver/Contents/Info.plist")
+[ "$FOUND" = "$PRINCIPAL" ] \
+    || { echo "error: NSPrincipalClass is '$FOUND', expected '$PRINCIPAL'"; exit 1; }
 
 echo
 echo "Built dist/$TARGET.saver"
