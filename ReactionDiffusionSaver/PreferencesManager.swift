@@ -175,6 +175,15 @@ final class PreferencesManager {
     private var isLoading = false
     private var lastSaveOrLoad = Date.distantPast
 
+    /// This singleton is touched from every display link thread (macOS creates
+    /// one ScreenSaverView per display) as well as the main thread's config
+    /// sheet. Unsynchronised, two overlapping load() calls clobber each other's
+    /// isLoading flag through its `defer`, so one thread's didSet slips past the
+    /// guard and writes to CFPreferences while another is still mutating the
+    /// same objects — CFPreferences then deep-copies a torn object and traps.
+    /// Recursive because save() legitimately re-enters via didSet during load().
+    private let lock = NSRecursiveLock()
+
     // -----------------------------------------------------------------------
     // Reads go through CFPreferences rather than the UserDefaults object.
     //
@@ -278,6 +287,7 @@ final class PreferencesManager {
     // -----------------------------------------------------------------------
 
     func save() {
+        lock.lock(); defer { lock.unlock() }
         // load() assigns the same stored properties this method reads, and each
         // of them has a didSet that calls save(). Without this guard a reload
         // writes back half-applied state on top of what it is loading.
@@ -320,6 +330,7 @@ final class PreferencesManager {
     /// often runs in a different process instance from the animation, so the
     /// running saver has to pick changes up rather than trusting its own cache.
     func reloadIfStale(interval: TimeInterval = 1.0) {
+        lock.lock(); defer { lock.unlock() }
         guard Date().timeIntervalSince(lastSaveOrLoad) >= interval else { return }
         lastSaveOrLoad = Date()
         if let moduleName {
@@ -331,6 +342,7 @@ final class PreferencesManager {
     }
 
     func load() {
+        lock.lock(); defer { lock.unlock() }
         isLoading = true
         defer { isLoading = false }
 
@@ -369,6 +381,7 @@ final class PreferencesManager {
     // -----------------------------------------------------------------------
 
     func makeDisplayUniforms() -> DisplayUniforms {
+        lock.lock(); defer { lock.unlock() }
         func toSIMD(_ color: NSColor, threshold: Float) -> SIMD4<Float> {
             var r: CGFloat = 0; var g: CGFloat = 0; var b: CGFloat = 0; var a: CGFloat = 0
             (color.usingColorSpace(.sRGB) ?? color).getRed(&r, green: &g, blue: &b, alpha: &a)
