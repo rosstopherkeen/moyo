@@ -28,6 +28,8 @@ targets:
     platform: macOS
     sources:
       - path: Moyo
+      # The pattern engine. The screensaver targets compile these same files.
+      - path: Engine
     resources:
       - path: Resources
         optional: true

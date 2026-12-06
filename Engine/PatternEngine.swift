@@ -1,0 +1,187 @@
+import Metal
+import MoyoKit
+
+/// Mirrors `StepUniforms` in Shaders.metal: sixteen floats.
+struct StepUniforms {
+    var delta: Float = 0
+    var time: Float = 0
+    var feed: Float = 0
+    var kill: Float = 0
+    var feed2: Float = 0
+    var kill2: Float = 0
+    var driftFeed: Float = 0
+    var driftKill: Float = 0
+    var hourAngle: Float = 0
+    var minuteAngle: Float = 0
+    var secondAngle: Float = 0
+    var diffusionU: Float = Chemistry.diffusionU
+    var diffusionV: Float = Chemistry.diffusionV
+    var layer: Float = 0
+    var pad0: Float = 0
+    var pad1: Float = 0
+}
+
+/// Mirrors `RampUniforms` in Shaders.metal: four stops, rgb plus threshold.
+struct RampUniforms {
+    var stops: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
+
+    init(_ ramp: ColorRamp) {
+        let s = ramp.stops.map { SIMD4($0.red, $0.green, $0.blue, $0.threshold) }
+        stops = (s[0], s[1], s[2], s[3])
+    }
+}
+
+/// One running pattern: the field textures at simulation size, the steps that
+/// advance it, and the pass that draws it. A view owns one; the Metal device,
+/// queue and pipelines come from the shared `MetalContext`.
+final class PatternEngine {
+    let context: MetalContext
+    /// Simulation size: half the drawable in each direction.
+    let width: Int
+    let height: Int
+    private(set) var template: PatternTemplate
+    var ramp: ColorRamp = .classic
+
+    private var fields: [any MTLTexture]
+    private var current = 0
+    private let mask: any MTLTexture
+    /// Steps run since the last start.
+    private(set) var stepCount = 0
+    /// Seconds of pattern time since the last start.
+    private(set) var time: Double = 0
+    /// How many times the field was started (each start reseeds).
+    private(set) var starts = 0
+
+    init?(context: MetalContext, width: Int, height: Int, template: PatternTemplate) {
+        self.context = context
+        self.width = max(width, 1)
+        self.height = max(height, 1)
+        self.template = template
+        guard let a = Self.makeTexture(context, .rg32Float, self.width, self.height),
+              let b = Self.makeTexture(context, .rg32Float, self.width, self.height),
+              let m = Self.makeTexture(context, .r8Unorm, self.width, self.height) else {
+            engineLog.error("Could not allocate \(width)x\(height) field textures")
+            return nil
+        }
+        fields = [a, b]
+        mask = m
+        start(template)
+    }
+
+    /// Restarts the field with `template` and a new random seed.
+    func start(_ template: PatternTemplate) {
+        var rng = SystemRandomNumberGenerator()
+        start(template, using: &rng)
+    }
+
+    func start(_ template: PatternTemplate, using rng: inout some RandomNumberGenerator) {
+        self.template = template
+        load(InitialField.make(for: template, width: width, height: height, using: &rng))
+        clearMask()
+        starts += 1
+    }
+
+    /// Replaces the field (both ping-pong textures) with `field`.
+    func load(_ field: Field) {
+        precondition(field.width == width && field.height == height)
+        field.cells.withUnsafeBytes { bytes in
+            for texture in fields {
+                texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                                withBytes: bytes.baseAddress!, bytesPerRow: width * MemoryLayout<SIMD2<Float>>.stride)
+            }
+        }
+        current = 0
+        stepCount = 0
+        time = 0
+    }
+
+    /// The field as it stands after the last completed command buffer.
+    func readField() -> Field {
+        var field = Field(width: width, height: height)
+        field.cells.withUnsafeMutableBytes { bytes in
+            fields[current].getBytes(bytes.baseAddress!, bytesPerRow: width * MemoryLayout<SIMD2<Float>>.stride,
+                                     from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+        return field
+    }
+
+    // MARK: - Steps
+
+    /// Encodes one frame's worth of steps (`recipe.stepsPerFrame`).
+    func encodeFrame(_ commandBuffer: any MTLCommandBuffer, elapsed: Double) {
+        let delta = Chemistry.delta(elapsed: elapsed)
+        time += elapsed
+        encodeSteps(commandBuffer, count: template.recipe.stepsPerFrame, delta: delta)
+    }
+
+    func encodeSteps(_ commandBuffer: any MTLCommandBuffer, count: Int, delta: Float) {
+        let recipe = template.recipe
+        var uniforms = StepUniforms(delta: delta, time: Float(time), feed: recipe.feed, kill: recipe.kill)
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
+        encoder.setComputePipelineState(context.kernel("digitalKernel"))
+        encoder.setTexture(mask, index: 2)
+        encoder.setBytes(&uniforms, length: MemoryLayout<StepUniforms>.stride, index: 0)
+        let threads = MTLSize(width: width, height: height, depth: 1)
+        let group = MTLSize(width: 16, height: 16, depth: 1)
+        for _ in 0..<count {
+            encoder.setTexture(fields[current], index: 0)
+            encoder.setTexture(fields[1 - current], index: 1)
+            encoder.dispatchThreads(threads, threadsPerThreadgroup: group)
+            current = 1 - current
+        }
+        encoder.endEncoding()
+        stepCount += count
+    }
+
+    /// Runs `count` steps now and waits for them (self-test and tests only).
+    func runSteps(_ count: Int, delta: Float = Chemistry.maxDelta) {
+        guard let commandBuffer = context.queue.makeCommandBuffer() else { return }
+        var left = count
+        while left > 0 {
+            let batch = min(left, 64)
+            encodeSteps(commandBuffer, count: batch, delta: delta)
+            left -= batch
+        }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+    }
+
+    // MARK: - Display
+
+    /// Draws the field through the colour ramp into `target`.
+    func encodeDisplay(_ commandBuffer: any MTLCommandBuffer, into target: any MTLTexture) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        var uniforms = RampUniforms(ramp)
+        encoder.setRenderPipelineState(context.display("rampFragment"))
+        encoder.setFragmentTexture(fields[current], index: 0)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RampUniforms>.stride, index: 0)
+        encoder.setFragmentSamplerState(context.sampler, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    // MARK: - Textures
+
+    private func clearMask() {
+        let zeros = [UInt8](repeating: 0, count: width * height)
+        zeros.withUnsafeBytes {
+            mask.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                         withBytes: $0.baseAddress!, bytesPerRow: width)
+        }
+    }
+
+    /// Shared storage: Apple Silicon has one memory for CPU and GPU, so
+    /// uploads and read-backs need no staging copies.
+    private static func makeTexture(_ context: MetalContext, _ format: MTLPixelFormat,
+                                    _ width: Int, _ height: Int) -> (any MTLTexture)? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width,
+                                                                  height: height, mipmapped: false)
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        descriptor.storageMode = .shared
+        return context.device.makeTexture(descriptor: descriptor)
+    }
+}

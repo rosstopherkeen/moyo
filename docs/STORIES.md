@@ -15,9 +15,9 @@ As the user, I open Moyo and a window shows the Digital Clock template running.
 Screens: viewer
 Acceptance:
 - [snap] The window shows a moving reaction-diffusion field within one second of opening, light and dark.
-- [unit] The simulation runs at half the drawable size and uses one shared Metal device and command queue.
+- [self] The simulation runs at half the drawable size and uses one shared Metal device and command queue.
 - [unit] The timestep is `min(elapsed × 60 × 0.8, 0.8)`, so `delta × 0.2097 × 4 < 1` always holds. *(old fix: higher caps diverged to NaN)*
-- [unit] Every kernel clamps U and V to 0...1 after each step. *(old fix)*
+- [self] Every kernel clamps U and V to 0...1 after each step. *(old fix)*
 - [self] Shaders load with `makeDefaultLibrary(bundle:)` from the code's own bundle, not `Bundle.main`. *(old fix: a saver's main bundle is the host)*
 - [self] Frames are driven by `NSView.displayLink`, not CVDisplayLink.
 - [self] If Metal setup fails, the window shows a short message instead of crashing, and the failure is logged to the `com.rosskeen.moyo` subsystem. *(old fix)*
@@ -27,7 +27,7 @@ UX:
 - States: running pattern only, no empty state. Starting: last frame or black, never a spinner (under half a second). Error: centred text "Unable to draw the pattern." with "This Mac's graphics could not be started." below it.
 - Words: window title is the template name (Window menu, Mission Control); the toolbar shows no title text, the Template pop-up says where you are (docs/DESIGN.md).
 - Access: VoiceOver reads the pattern as an image, "Pattern: Digital Clock, Classic palette". Reduce Motion: the pattern still moves (it is the content); no other transitions.
-Status: todo
+Status: done
 
 ### S-002 Switch template from the window
 As the user, I pick another template in the window's toolbar and the field restarts with it.

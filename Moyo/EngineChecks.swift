@@ -1,0 +1,71 @@
+import AppKit
+import Metal
+import MoyoKit
+
+/// Self-test checks for the pattern engine (S-001 and on). They run the real
+/// shaders on the GPU, so they catch what a unit test of MoyoKit cannot.
+@MainActor
+enum EngineChecks {
+    static func run(model: AppModel) async {
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") { SelfTest.check(name, ok, detail) }
+        guard let context = MetalContext.shared else {
+            check("Metal starts", false, "MetalContext.shared is nil")
+            return
+        }
+        check("shaders load from the code's own bundle",
+              context.shaderBundle == Bundle(for: MetalContext.self))
+        // A bundle with no shaders must fail cleanly, not fall back to Bundle.main.
+        let empty = Bundle(path: "/System/Library/Frameworks/Foundation.framework")!
+        check("a bundle without shaders fails cleanly", MetalContext(bundle: empty) == nil)
+
+        // The live view in the Moyo window.
+        guard let view = patternView() else {
+            check("the Moyo window shows a pattern view", false)
+            return
+        }
+        let before = view.framesDrawn
+        try? await Task.sleep(for: .seconds(0.5))
+        check("frames come from NSView.displayLink",
+              view.displayLink != nil && view.framesDrawn > before,
+              "frames \(before) -> \(view.framesDrawn)")
+        if let engine = view.engine {
+            check("every view shares one device and command queue", engine.context === context)
+            let drawable = view.layer?.sublayers?.compactMap { $0 as? CAMetalLayer }.first?.drawableSize ?? .zero
+            check("the simulation runs at half the drawable size",
+                  engine.width == Int(drawable.width) / 2 && engine.height == Int(drawable.height) / 2,
+                  "\(engine.width)x\(engine.height) for \(drawable)")
+            let first = engine.readField()
+            try? await Task.sleep(for: .seconds(0.2))
+            check("the pattern moves", engine.readField() != first)
+        } else {
+            check("the pattern view has an engine", false)
+        }
+
+        // Clamping: start far out of range; one step must bring every cell into 0...1.
+        for template in PatternTemplate.allCases {
+            guard let engine = PatternEngine(context: context, width: 64, height: 48, template: template) else {
+                check("\(template.title) engine starts", false)
+                continue
+            }
+            var wild = Field(width: 64, height: 48)
+            for i in wild.cells.indices { wild.cells[i] = SIMD2(i.isMultiple(of: 2) ? -3 : 4, i.isMultiple(of: 3) ? 5 : -2) }
+            engine.load(wild)
+            engine.runSteps(1)
+            let cells = engine.readField().cells
+            check("\(template.title) clamps U and V to 0...1",
+                  cells.allSatisfy { $0.x >= 0 && $0.x <= 1 && $0.y >= 0 && $0.y <= 1 })
+        }
+    }
+
+    static func patternView() -> PatternView? {
+        func find(_ view: NSView) -> PatternView? {
+            if let view = view as? PatternView { return view }
+            for sub in view.subviews { if let found = find(sub) { return found } }
+            return nil
+        }
+        for window in NSApp.windows {
+            if let content = window.contentView, let found = find(content) { return found }
+        }
+        return nil
+    }
+}

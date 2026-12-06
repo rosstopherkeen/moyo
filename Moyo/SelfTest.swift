@@ -30,6 +30,7 @@ enum SelfTest {
             check("settings stay out of /Users/Shared during tests",
                   !SettingsLocation.folder.path.hasPrefix("/Users/Shared"))
             check("the build is Apple Silicon", isAppleSilicon())
+            await EngineChecks.run(model: model)
 
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")
             finish(code: failures == 0 ? 0 : 1)
@@ -44,7 +45,7 @@ enum SelfTest {
         #endif
     }
 
-    private static func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+    static func check(_ name: String, _ ok: Bool, _ detail: String = "") {
         count += 1
         if !ok { failures += 1 }
         print(ok ? "PASS \(name)" : "FAIL \(name)\(detail.isEmpty ? "" : ": \(detail)")")

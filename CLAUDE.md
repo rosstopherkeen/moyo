@@ -8,6 +8,7 @@ Plan: `docs/BRIEF.md`, `docs/STORIES.md`, `docs/GLOSSARY.md`, `docs/research/`.
 
 - `project.yml` the XcodeGen spec. `Moyo.xcodeproj` is generated and not in git.
 - `Moyo/` the app: `App.swift` (window, Settings, settings folder), `ContentView.swift`, `SettingsView.swift`, `Snapshot.swift`, `SelfTest.swift`, `UI/`.
+- `Engine/` the pattern engine (Metal shaders, `MetalContext`, `PatternEngine`, `PatternView`), compiled into each target.
 - `Packages/MoyoKit/` rules and data logic with no SwiftUI, AppKit or Metal. Tests in `Packages/MoyoKit/Tests/`.
 - Later targets (added by their stories): the screensaver extension (S-017, S-018) and the Classic Screensaver `.saver` (S-020). They compile the same engine sources as the app; never load an embedded framework or `Bundle.module` from a screensaver, and load shaders with `makeDefaultLibrary(bundle:)` from the code's own bundle.
 - `Icon/AppIcon.icon` the app icon. `build.sh` compiles it with `tools/make_icon.sh`.

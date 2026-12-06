@@ -77,6 +77,9 @@ final class AppModel {
     /// The template shown in the Moyo window. Picking it comes with S-002.
     var template: PatternTemplate = .standard
 
+    /// The page the Moyo window shows. Only snapshot mode changes it.
+    var page: WindowPage = .viewer
+
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
         didSet { if !SettingsLocation.isOverridden { UserDefaults.standard.set(settingsTab.rawValue, forKey: "settings.tab") } }
