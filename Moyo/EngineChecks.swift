@@ -234,3 +234,16 @@ enum UploadChecks {
         SelfTest.check("a new field waits for the frame still on the GPU", engine.readField() == known)
     }
 }
+
+/// S-011: with no window open, Moyo is a menu bar item only.
+@MainActor
+enum MenuBarChecks {
+    static func run() async {
+        let main = NSApp.windows.first { $0.identifier?.rawValue == "main" && $0.isVisible }
+        main?.performClose(nil)
+        for _ in 0..<200 where NSApp.activationPolicy() != .accessory { try? await Task.sleep(for: .milliseconds(5)) }
+        SelfTest.check("with no window open Moyo has no Dock icon (.accessory)", NSApp.activationPolicy() == .accessory)
+        let item = NSApp.windows.contains { String(describing: type(of: $0)).contains("StatusBar") }
+        SelfTest.check("the menu bar item is there", item)
+    }
+}

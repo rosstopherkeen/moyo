@@ -33,6 +33,10 @@ struct MoyoApp: App {
             PaletteCommands(model: model)
         }
 
+        MenuBarExtra("Moyo", systemImage: "circle.hexagongrid") {
+            MenuBarMenu(model: model)
+        }
+
         Settings {
             SettingsView()
                 .environment(model)
@@ -48,9 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The menu bar-only mode comes with S-011.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        DockPolicy.shared.start()
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Closing the last window leaves Moyo running in the menu bar.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// The self-test's result becomes the exit code, after a normal quit.
     func applicationWillTerminate(_ notification: Notification) {

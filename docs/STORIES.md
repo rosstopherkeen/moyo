@@ -149,9 +149,15 @@ As the user, I close Moyo's window and it keeps running as a menu bar item with 
 Screens: menu
 Depends: S-010
 Acceptance:
-- [snap] The menu shows the current template and palette, Open Moyo, Settings, and Quit.
+- [manual] The menu shows the current template and palette, Open Moyo, Settings, and Quit. (Snapshot mode cannot open a menu bar menu: it blocks the app, and a full menu bar can hide the item.)
 - [self] With no window open the activation policy is `.accessory`.
-Status: todo
+UX:
+- Flow: close the Moyo window (⌘W, red button) -> Dock icon goes, the menu bar item stays -> click it for the menu. Way back: Open Moyo.
+- Surface: menu bar extra with a standard menu (a few related choices; no panel needed).
+- States: always has content. The icon is the SF Symbol `circle.hexagongrid`, a template image, so it follows the menu bar's colour.
+- Words: "Open Moyo" (⌘0), "Settings…" (⌘,), "Quit Moyo" (⌘Q); the current template and palette as the first items.
+- Access: VoiceOver reads the item as "Moyo"; every item is reachable with the arrow keys.
+Status: done
 
 ### S-012 Open the window from the menu bar
 As the user, I choose Open Moyo or Settings and the window comes to the front with a Dock icon.
@@ -160,6 +166,12 @@ Depends: S-011
 Acceptance:
 - [self] Opening a window switches to `.regular` and the window becomes key; closing the last one switches back to `.accessory`.
 - [manual] Settings opens in front even when another app is active.
+UX:
+- Flow: menu bar > Open Moyo (⌘0), or Settings… -> Dock icon appears, the window comes to the front and is key. Way back: close it.
+- Surface: the existing Moyo window and Settings window.
+- States: if the window is already open it just comes forward; no second window.
+- Words: "Open Moyo", "Settings…".
+- Access: keyboard ⌘0 and ⌘, from the menu; focus lands in the window, with no focus ring (`.noInitialFocus()`).
 Status: todo
 
 ### S-013 Switch template and palette from the menu bar
@@ -169,6 +181,12 @@ Depends: S-011
 Acceptance:
 - [snap] Template and Palette submenus list every choice with the current one checked.
 - [self] A choice here is saved and every running surface picks it up within one second.
+UX:
+- Flow: menu bar > Template or Palette -> pick -> the pattern changes everywhere it runs. Way back: pick the previous one.
+- Surface: submenus of the menu bar extra (the same lists as View > Template and View > Palette).
+- States: the current choice is checked.
+- Words: "Template" and "Palette" submenus; items as in the toolbar; palettes under a "Macintosh" section.
+- Access: arrow keys and Return; swatches always beside their names.
 Status: todo
 
 ### S-014 Cycle through all colours
@@ -179,6 +197,12 @@ Acceptance:
 - [unit] The tint eases between neighbours (smoothstep) and passes exactly through each Macintosh colour.
 - [unit] The sweep follows a monotonic clock, so it does not restart when the template changes. *(old fix)*
 - [snap] The palette picker is dimmed while cycling is on.
+UX:
+- Flow: Settings > Look > Cycle Colours, or the menu bar's Cycle Colours -> the colours start sweeping; the Palette picker dims. Way back: turn it off; the chosen palette returns.
+- Surface: a switch on the Look page (changes one value), and a checkmark item in the menu bar menu and View menu.
+- States: on, the Palette pop-ups are disabled and keep showing the saved palette.
+- Words: "Cycle Colours"; description "Sweeps through the Macintosh colours, 15 seconds each."
+- Access: the switch has the label "Cycle Colours"; Reduce Motion does not stop it (it is the content's colour, not interface motion).
 Status: todo
 
 ### S-015 Show or hide the clock and pick its font
@@ -190,6 +214,12 @@ Acceptance:
 - [unit] Hiding the clock clears the Digital Clock mask at once. *(old fix: old digits stayed)*
 - [unit] Hiding the clock also removes the Analog Clock hands. *(old fix: the setting was ignored there)*
 - [unit] Fonts load from the app bundle; no network is used.
+UX:
+- Flow: Settings > Look > Show Clock off -> the digits or hands vanish at once and the pattern fills their place. Clock Font -> pick a font -> the digits redraw in it.
+- Surface: a switch and a pop-up on the Look page (each changes one value).
+- States: with Show Clock off, Clock Font is disabled. Templates without a clock ignore both.
+- Words: "Show Clock", "Clock Font"; each font name drawn in its own face.
+- Access: the switch and pop-up have labels; font names are text, not images.
 Status: todo
 
 ### S-016 Launch at login
@@ -199,6 +229,12 @@ Depends: S-011
 Acceptance:
 - [snap] The switch reflects `SMAppService.mainApp.status`, including after it was turned off in System Settings.
 - [manual] After logging out and in, Moyo is in the menu bar.
+UX:
+- Flow: Settings > General > Open at Login on -> macOS registers Moyo; turning it off in System Settings shows here as off. Way back: turn it off.
+- Surface: a switch on the General page (changes one value).
+- States: if macOS needs approval, a note under the switch, "Allow Moyo in System Settings > General > Login Items.", with a button "Open Login Items".
+- Words: "Open at Login".
+- Access: the switch has the label "Open at Login".
 Status: todo
 
 ## M3 Screensaver

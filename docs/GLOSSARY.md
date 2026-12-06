@@ -21,4 +21,5 @@ Spelling: British ("Colours"), matching the brief (decided by the agent).
 | Display | One connected screen | monitor, screen (in settings) |
 | Pause rule | A condition that pauses the pattern: on battery, Low Power Mode, Mac is hot, hidden, asleep or locked | power setting, energy rule |
 | Open Moyo | Menu bar command that brings the Moyo window to the front | show window, open viewer |
+| Open at Login | Setting: macOS opens Moyo in the menu bar when you log in | launch at login, start at login, auto-start |
 | Settings | The Settings window (Apple's term) | Preferences, Options |

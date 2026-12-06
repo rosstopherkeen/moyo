@@ -35,6 +35,7 @@ enum SelfTest {
             await PaletteChecks.run(model: model)
             await ResizeChecks.run()
             await SettingsChecks.run(model: model)
+            await MenuBarChecks.run()
             ClockChecks.run()
             UploadChecks.run()
             AliveChecks.run()
