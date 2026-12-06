@@ -272,3 +272,22 @@ enum OpenChecks {
         SelfTest.check("closing it again switches back to .accessory", NSApp.activationPolicy() == .accessory)
     }
 }
+
+/// S-014: Cycle Colours drives the ramp from the clock.
+@MainActor
+enum CycleChecks {
+    static func run(model: AppModel) async {
+        guard let view = EngineChecks.patternView(), let engine = view.engine else {
+            SelfTest.check("Cycle Colours recolours the pattern", false, "no pattern view")
+            return
+        }
+        model.cycleColours = true
+        try? await Task.sleep(for: .milliseconds(200))
+        let first = engine.ramp
+        try? await Task.sleep(for: .milliseconds(500))
+        SelfTest.check("Cycle Colours keeps changing the colours", view.engine?.ramp != first && first != model.palette.ramp)
+        model.cycleColours = false
+        try? await Task.sleep(for: .milliseconds(100))
+        SelfTest.check("turning it off brings the chosen palette back", view.engine?.ramp == model.palette.ramp)
+    }
+}

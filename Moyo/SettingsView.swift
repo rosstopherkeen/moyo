@@ -25,6 +25,10 @@ struct SettingsView: View {
             case .look:
                 Section {
                     PalettePicker(model: model)
+                    Toggle(isOn: Binding(get: { model.cycleColours }, set: { model.cycleColours = $0 })) {
+                        Text("Cycle Colours")
+                        Text("Sweeps through the Macintosh colours, 15 seconds each.")
+                    }
                 }
             default:
                 Section {
@@ -68,7 +72,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// What the tab will hold, until its stories are built.
     var placeholder: String {
         switch self {
-        case .look: "Cycle Colours and the clock (S-014, S-015)."
+        case .look: "The clock (S-015)."
         case .displays: "Live Wallpaper and a template for each display (S-024, S-025)."
         case .screensaver: "Use as Screensaver, Classic Screensaver, idle time and hot corners (S-018 to S-022)."
         case .power: "Pause rules (S-027 to S-030)."

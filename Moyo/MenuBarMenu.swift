@@ -9,10 +9,11 @@ struct MenuBarMenu: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        Text("\(model.template.title), \(model.palette.title)")
+        Text("\(model.template.title), \(model.cycleColours ? "Cycle Colours" : model.palette.title)")
         Divider()
         TemplateMenu(model: model)
         PaletteMenu(model: model)
+        CycleColoursToggle(model: model)
         Divider()
         Button("Open Moyo") { MoyoWindows.openMain(openWindow) }
             .keyboardShortcut("0")

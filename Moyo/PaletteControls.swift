@@ -9,8 +9,18 @@ struct PaletteCommands: Commands {
     var body: some Commands {
         CommandGroup(before: .toolbar) {
             PaletteMenu(model: model)
+            CycleColoursToggle(model: model)
             Divider()
         }
+    }
+}
+
+/// Cycle Colours as a checkmark item: in View and in the menu bar item.
+struct CycleColoursToggle: View {
+    var model: AppModel
+
+    var body: some View {
+        Toggle("Cycle Colours", isOn: Binding(get: { model.cycleColours }, set: { model.cycleColours = $0 }))
     }
 }
 
@@ -21,9 +31,11 @@ struct PaletteMenu: View {
     var body: some View {
         Menu("Palette") {
             PaletteToggle(palette: .classic, model: model)
+                .disabled(model.cycleColours)
             Section("Macintosh") {
                 ForEach(PatternPalette.macintosh) { PaletteToggle(palette: $0, model: model) }
             }
+            .disabled(model.cycleColours)
         }
     }
 }
@@ -52,6 +64,8 @@ struct PalettePicker: View {
         }
         .pickerStyle(.menu)
         .help("Choose the pattern's colours")
+        // Cycle Colours chooses the colours while it is on.
+        .disabled(model.cycleColours)
     }
 }
 

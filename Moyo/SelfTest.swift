@@ -34,6 +34,7 @@ enum SelfTest {
             await EngineChecks.run(model: model)
             await SwitchChecks.run(model: model)
             await PaletteChecks.run(model: model)
+            await CycleChecks.run(model: model)
             await ResizeChecks.run()
             await SettingsChecks.run(model: model)
             await MenuBarChecks.run()

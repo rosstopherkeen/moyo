@@ -203,7 +203,7 @@ UX:
 - States: on, the Palette pop-ups are disabled and keep showing the saved palette.
 - Words: "Cycle Colours"; description "Sweeps through the Macintosh colours, 15 seconds each."
 - Access: the switch has the label "Cycle Colours"; Reduce Motion does not stop it (it is the content's colour, not interface motion).
-Status: todo
+Status: done
 
 ### S-015 Show or hide the clock and pick its font
 As the user, I hide the clock, or pick one of the bundled fonts for it.

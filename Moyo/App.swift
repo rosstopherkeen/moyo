@@ -98,10 +98,16 @@ final class AppModel {
         didSet { if palette != oldValue { store.update { $0.palette = palette } } }
     }
 
+    /// Cycle Colours: the palette sweeps through the Macintosh tints.
+    var cycleColours: Bool {
+        didSet { if cycleColours != oldValue { store.update { $0.cycleColours = cycleColours } } }
+    }
+
     init() {
         let saved = store.current
         template = saved.template
         palette = saved.palette
+        cycleColours = saved.cycleColours
     }
 
     /// The page the Moyo window shows. Only snapshot mode changes it.

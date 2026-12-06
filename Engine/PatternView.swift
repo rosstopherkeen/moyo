@@ -31,7 +31,12 @@ final class PatternView: NSView {
 
     /// The colour ramp. Changing it recolours the next frame; the field keeps running.
     var ramp: ColorRamp = .classic {
-        didSet { engine?.ramp = ramp }
+        didSet { if !cycleColours { engine?.ramp = ramp } }
+    }
+
+    /// Cycle Colours: each frame takes its ramp from `ColorCycle` instead.
+    var cycleColours = false {
+        didSet { if !cycleColours { engine?.ramp = ramp } }
     }
 
     override init(frame: NSRect) {
@@ -145,6 +150,8 @@ final class PatternView: NSView {
         if let wanted = templateSource?(), wanted != template { template = wanted }
         let now = link.timestamp
         hidePointerWhenIdle(now: now)
+        // The display link's clock is monotonic, so a template switch never restarts the sweep.
+        if cycleColours { engine.ramp = ColorCycle.ramp(at: now) }
         let elapsed = lastFrame == 0 ? 1.0 / 60 : now - lastFrame
         lastFrame = now
         engine.encodeFrame(commandBuffer, elapsed: elapsed)

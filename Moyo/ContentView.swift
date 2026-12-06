@@ -20,7 +20,7 @@ struct ContentView: View {
                     .ignoresSafeArea(edges: isFullScreen ? .all : [])
                     .accessibilityElement()
                     .accessibilityAddTraits(.isImage)
-                    .accessibilityLabel("Pattern: \(model.template.title), \(model.palette.title) palette")
+                    .accessibilityLabel("Pattern: \(model.template.title), \(model.cycleColours ? "Cycle Colours" : "\(model.palette.title) palette")")
             }
         }
         .navigationTitle(model.template.title)

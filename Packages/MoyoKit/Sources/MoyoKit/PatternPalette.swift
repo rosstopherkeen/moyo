@@ -77,3 +77,38 @@ public struct Tint: Sendable, Equatable {
 
     func at(_ threshold: Float) -> RampStop { RampStop(red, green, blue, at: threshold) }
 }
+
+/// Cycle Colours: the palette sweeps red, orange, yellow, green, blue,
+/// purple and round again, 15 seconds from one tint to the next.
+public enum ColorCycle {
+    public static let tints: [PatternPalette] = [.red, .orange, .yellow, .green, .blue, .purple]
+    public static let secondsPerTint: Double = 15
+
+    /// The ramp at `time`, in seconds on a monotonic clock (CACurrentMediaTime
+    /// or systemUptime). It depends on nothing else, so switching template
+    /// does not restart the sweep. The tint eases between neighbours
+    /// (smoothstep) and passes exactly through each Macintosh colour.
+    public static func ramp(at time: Double) -> ColorRamp {
+        let count = Double(tints.count)
+        var position = (time / secondsPerTint).truncatingRemainder(dividingBy: count)
+        if position < 0 { position += count }
+        let index = Int(position)
+        let f = Float(position - Double(index))
+        let eased = f * f * (3 - 2 * f)
+        let a = tint(tints[index]), b = tint(tints[(index + 1) % tints.count])
+        return PatternPalette.phosphor(Tint(red: a.red + (b.red - a.red) * eased,
+                                            green: a.green + (b.green - a.green) * eased,
+                                            blue: a.blue + (b.blue - a.blue) * eased))
+    }
+
+    static func tint(_ palette: PatternPalette) -> Tint {
+        switch palette {
+        case .red: .red
+        case .orange: .orange
+        case .yellow: .yellow
+        case .green: .green
+        case .blue: .blue
+        default: .purple
+        }
+    }
+}

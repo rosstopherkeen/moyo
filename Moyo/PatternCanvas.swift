@@ -12,12 +12,14 @@ struct PatternCanvas: NSViewRepresentable {
         view.template = model.template
         view.templateSource = { [model] in model.template }
         view.ramp = ramp
+        view.cycleColours = model.cycleColours
         return view
     }
 
     func updateNSView(_ view: PatternView, context: Context) {
         view.template = model.template
         view.ramp = ramp
+        view.cycleColours = model.cycleColours
     }
 }
 

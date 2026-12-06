@@ -7,16 +7,20 @@ import Synchronization
 public struct MoyoSettings: Codable, Sendable, Equatable {
     public var template: PatternTemplate = .standard
     public var palette: PatternPalette = .standard
+    /// Cycle Colours: the palette sweeps through the Macintosh tints.
+    public var cycleColours = false
 
-    public init(template: PatternTemplate = .standard, palette: PatternPalette = .standard) {
+    public init(template: PatternTemplate = .standard, palette: PatternPalette = .standard, cycleColours: Bool = false) {
         self.template = template
         self.palette = palette
+        self.cycleColours = cycleColours
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         template = (try? c.decode(PatternTemplate.self, forKey: .template)) ?? .standard
         palette = (try? c.decode(PatternPalette.self, forKey: .palette)) ?? .standard
+        cycleColours = (try? c.decode(Bool.self, forKey: .cycleColours)) ?? false
     }
 }
 
