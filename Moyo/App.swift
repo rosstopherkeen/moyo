@@ -31,6 +31,7 @@ struct MoyoApp: App {
             ToolbarCommands()
             TemplateCommands(model: model)
             PaletteCommands(model: model)
+            OpenMoyoCommand()
         }
 
         MenuBarExtra("Moyo", systemImage: "circle.hexagongrid") {

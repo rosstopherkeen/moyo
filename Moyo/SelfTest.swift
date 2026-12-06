@@ -1,5 +1,6 @@
 import AppKit
 import MoyoKit
+import SwiftUI
 
 /// Self-test for agents: runs the app's real functions with settings in /tmp,
 /// prints PASS or FAIL per check, and quits with exit code 0 or 1.
@@ -13,7 +14,7 @@ enum SelfTest {
     private static var failures = 0
     private static var count = 0
 
-    static func runIfRequested(model: AppModel) {
+    static func runIfRequested(model: AppModel, openWindow: OpenWindowAction) {
         guard requested else { return }
         // Print each line at once, so a crash keeps the lines before it.
         setvbuf(stdout, nil, _IOLBF, 0)
@@ -36,6 +37,7 @@ enum SelfTest {
             await ResizeChecks.run()
             await SettingsChecks.run(model: model)
             await MenuBarChecks.run()
+            await OpenChecks.run(openWindow: openWindow)
             ClockChecks.run()
             UploadChecks.run()
             AliveChecks.run()

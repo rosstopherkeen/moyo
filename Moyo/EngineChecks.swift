@@ -1,6 +1,7 @@
 import AppKit
 import Metal
 import MoyoKit
+import SwiftUI
 
 /// Self-test checks for the pattern engine (S-001 and on). They run the real
 /// shaders on the GPU, so they catch what a unit test of MoyoKit cannot.
@@ -245,5 +246,20 @@ enum MenuBarChecks {
         SelfTest.check("with no window open Moyo has no Dock icon (.accessory)", NSApp.activationPolicy() == .accessory)
         let item = NSApp.windows.contains { String(describing: type(of: $0)).contains("StatusBar") }
         SelfTest.check("the menu bar item is there", item)
+    }
+}
+
+/// S-012: Open Moyo brings the window back with a Dock icon.
+@MainActor
+enum OpenChecks {
+    static func run(openWindow: OpenWindowAction) async {
+        MoyoWindows.openMain(openWindow)
+        var main: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue == "main" && $0.isVisible } }
+        for _ in 0..<400 where main?.isKeyWindow != true { try? await Task.sleep(for: .milliseconds(5)) }
+        SelfTest.check("Open Moyo switches to .regular", NSApp.activationPolicy() == .regular)
+        SelfTest.check("Open Moyo makes the window key", main?.isKeyWindow == true)
+        main?.performClose(nil)
+        for _ in 0..<200 where NSApp.activationPolicy() != .accessory { try? await Task.sleep(for: .milliseconds(5)) }
+        SelfTest.check("closing it again switches back to .accessory", NSApp.activationPolicy() == .accessory)
     }
 }

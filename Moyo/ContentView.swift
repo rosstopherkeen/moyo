@@ -6,6 +6,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     /// In full screen the toolbar hides, so the pattern fills the display.
     @State private var isFullScreen = false
 
@@ -39,7 +40,7 @@ struct ContentView: View {
             isFullScreen = false
         }
         .task {
-            SelfTest.runIfRequested(model: model)
+            SelfTest.runIfRequested(model: model, openWindow: openWindow)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
         }
     }

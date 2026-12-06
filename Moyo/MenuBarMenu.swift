@@ -6,13 +6,14 @@ import SwiftUI
 struct MenuBarMenu: View {
     var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Text("\(model.template.title), \(model.palette.title)")
         Divider()
-        Button("Open Moyo") { openWindow(id: "main") }
+        Button("Open Moyo") { MoyoWindows.openMain(openWindow) }
             .keyboardShortcut("0")
-        SettingsLink { Text("Settings…") }
+        Button("Settings…") { MoyoWindows.openSettings(openSettings) }
             .keyboardShortcut(",")
         Divider()
         Button("Quit Moyo") { NSApp.terminate(nil) }
@@ -47,5 +48,40 @@ final class DockPolicy {
     static func update() {
         let wanted: NSApplication.ActivationPolicy = openWindows.isEmpty ? .accessory : .regular
         if NSApp.activationPolicy() != wanted { NSApp.setActivationPolicy(wanted) }
+    }
+}
+
+/// Opening a window from the menu bar: Moyo gets its Dock icon back and
+/// comes to the front, so the window is key even when another app was active.
+@MainActor
+enum MoyoWindows {
+    static func openMain(_ openWindow: OpenWindowAction) {
+        NSApp.setActivationPolicy(.regular)
+        openWindow(id: "main")
+        NSApp.activate()
+    }
+
+    static func openSettings(_ openSettings: OpenSettingsAction) {
+        NSApp.setActivationPolicy(.regular)
+        openSettings()
+        NSApp.activate()
+    }
+}
+
+/// Window > Open Moyo (Command-0), for when the window was closed.
+struct OpenMoyoCommand: Commands {
+    var body: some Commands {
+        CommandGroup(before: .windowList) {
+            OpenMoyoButton()
+            Divider()
+        }
+    }
+}
+
+private struct OpenMoyoButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Open Moyo") { MoyoWindows.openMain(openWindow) }
+            .keyboardShortcut("0")
     }
 }

@@ -172,7 +172,7 @@ UX:
 - States: if the window is already open it just comes forward; no second window.
 - Words: "Open Moyo", "Settings…".
 - Access: keyboard ⌘0 and ⌘, from the menu; focus lands in the window, with no focus ring (`.noInitialFocus()`).
-Status: todo
+Status: done
 
 ### S-013 Switch template and palette from the menu bar
 As the user, I pick a template or palette straight from the menu.
