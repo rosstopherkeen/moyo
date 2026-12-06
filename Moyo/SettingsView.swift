@@ -33,6 +33,10 @@ struct SettingsView: View {
                 Section {
                     Toggle("Show Clock", isOn: Binding(get: { model.showClock }, set: { model.showClock = $0 }))
                 }
+            case .general:
+                Section {
+                    OpenAtLoginRow()
+                }
             default:
                 Section {
                     Text(tab.placeholder)

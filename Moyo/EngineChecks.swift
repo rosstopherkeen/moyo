@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import Metal
 import MoyoKit
 import SwiftUI
@@ -314,5 +315,16 @@ enum ShowClockChecks {
         analog.load(full)
         analog.runSteps(1)
         SelfTest.check("showing it puts the hands back", analog.readField()[160, 100] == SIMD2(1, 0))
+    }
+}
+
+/// S-016: the switch reads macOS's own status. The self-test never registers.
+@MainActor
+enum LoginChecks {
+    static func run() {
+        let status = SMAppService.mainApp.status
+        SelfTest.check("Open at Login can read macOS's status (\(status.rawValue))",
+                       [.enabled, .notRegistered, .requiresApproval, .notFound].contains(status))
+        SelfTest.check("a normal launch is not taken for a login launch", !LaunchReason.openedAtLogin)
     }
 }

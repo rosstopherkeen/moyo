@@ -236,7 +236,7 @@ UX:
 - States: if macOS needs approval, a note under the switch, "Allow Moyo in System Settings > General > Login Items.", with a button "Open Login Items".
 - Words: "Open at Login".
 - Access: the switch has the label "Open at Login".
-Status: todo
+Status: done
 
 ## M3 Screensaver
 

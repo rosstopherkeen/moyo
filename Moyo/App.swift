@@ -48,7 +48,25 @@ struct MoyoApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Read now: the launch event is gone once launching finishes.
+        openedAtLogin = LaunchReason.openedAtLogin
+    }
+
+    private var openedAtLogin = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if openedAtLogin {
+            // Opened at login: start in the menu bar, with no window.
+            DockPolicy.shared.start()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    for window in DockPolicy.openWindows { window.close() }
+                    NSApp.setActivationPolicy(.accessory)
+                }
+            }
+            return
+        }
         // Started from a terminal, the process is not a foreground app yet.
         // The menu bar-only mode comes with S-011.
         NSApp.setActivationPolicy(.regular)
