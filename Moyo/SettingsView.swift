@@ -33,7 +33,7 @@ struct SettingsView: View {
 
 /// The Settings tabs. Snapshot mode walks through every case.
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case look, displays, screensaver, power, general
+    case general, look, displays, screensaver, power
 
     var id: String { rawValue }
 

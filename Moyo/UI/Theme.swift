@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 /// One accent color in three shades. Everything else is Apple's look.
-/// People pick the accent in Settings > Appearance (AppearanceSettings.swift).
+/// Moyo keeps the system accent and has no accent picker (docs/BRIEF.md, Look).
 /// Light and dark mode follow the Mac: there is no app-specific mode setting.
 ///   APP_ACCENT=mint Moyo     run with another accent, to compare
 struct Theme: Identifiable, Hashable {

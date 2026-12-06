@@ -25,7 +25,7 @@ UX:
 - Flow: open Moyo from Finder, Launchpad or Open Moyo in the menu -> Moyo window opens at its last size -> pattern starts at once. Way back: Close (⌘W) leaves Moyo in the menu bar.
 - Surface: new window (a place people keep open beside their work).
 - States: running pattern only, no empty state. Starting: last frame or black, never a spinner (under half a second). Error: centred text "Unable to draw the pattern." with "This Mac's graphics could not be started." below it.
-- Words: window title "Moyo — <Template>".
+- Words: window title is the template name (Window menu, Mission Control); the toolbar shows no title text, the Template pop-up says where you are (docs/DESIGN.md).
 - Access: VoiceOver reads the pattern as an image, "Pattern: Digital Clock, Classic palette". Reduce Motion: the pattern still moves (it is the content); no other transitions.
 Status: todo
 

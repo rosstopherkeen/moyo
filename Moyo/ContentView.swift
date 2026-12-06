@@ -11,7 +11,10 @@ struct ContentView: View {
             .fill(.black)
             .ignoresSafeArea()
             .accessibilityLabel("Pattern: \(model.template.title)")
-            .navigationTitle("Moyo — \(model.template.title)")
+            .navigationTitle(model.template.title)
+            // The Template pop-up (S-002) says where you are; long template names
+            // would break the 15-character title rule. See docs/DESIGN.md.
+            .toolbar(removing: .title)
             .task {
                 SelfTest.runIfRequested(model: model)
                 Snapshot.runIfRequested(model: model, openSettings: openSettings)

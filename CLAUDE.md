@@ -26,6 +26,7 @@ Plan: `docs/BRIEF.md`, `docs/STORIES.md`, `docs/GLOSSARY.md`, `docs/research/`.
 
 ## Design rules
 
+- Design rules: `design/DESIGN-SYSTEM.md`. Use its tokens; never raw colors, radii, or durations. Plan and command map: `docs/DESIGN.md`.
 - Native Mac look with the system accent colour (`ThemeStore.defaultID = "system"`). The pattern is Moyo's own look; the windows around it stay Apple's.
 - Use the words in `docs/GLOSSARY.md` and nothing else on screen. British spelling ("Colours").
 - Spacing from `Space` in `UI/Grid.swift`, on a 4 pt grid. `.noInitialFocus()` on every window and sheet, `.fitsContent()` on Settings tabs.
