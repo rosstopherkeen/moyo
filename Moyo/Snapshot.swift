@@ -30,6 +30,9 @@ enum Snapshot {
                                         IOPMAssertionLevel(kIOPMAssertionLevelOn), "Snapshots" as CFString, &awake)
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try? await Task.sleep(for: .seconds(1.5))
+            // A fresh field is a few blobs; run it ahead so the shots show the
+            // pattern grown in, the way it looks after a few minutes.
+            EngineChecks.patternView()?.engine?.runSteps(Int(env["APP_SNAPSHOT_STEPS"] ?? "") ?? 8000)
             for mode in ["light", "dark"] {
                 NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
                 for page in WindowPage.allCases where only?.contains(page.rawValue) ?? true {

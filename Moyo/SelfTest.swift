@@ -32,6 +32,7 @@ enum SelfTest {
             check("the build is Apple Silicon", isAppleSilicon())
             await EngineChecks.run(model: model)
             await SwitchChecks.run(model: model)
+            ClockChecks.run()
 
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")
             finish(code: failures == 0 ? 0 : 1)

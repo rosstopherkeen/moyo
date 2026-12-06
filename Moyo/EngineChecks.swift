@@ -91,3 +91,24 @@ enum SwitchChecks {
         model.template = .standard
     }
 }
+
+/// S-003: the Digital Clock's walls.
+@MainActor
+enum ClockChecks {
+    static func run() {
+        guard let context = MetalContext.shared,
+              let engine = PatternEngine(context: context, width: 320, height: 200, template: .digitalClock) else {
+            SelfTest.check("the Digital Clock starts", false)
+            return
+        }
+        engine.updateWalls()
+        let mask = engine.readMask()
+        SelfTest.check("the clock mask on the GPU holds 255 for walls", mask.contains(255) && Set(mask).isSubset(of: [0, 255]))
+        engine.runSteps(400)
+        let field = engine.readField()
+        let walls = mask.indices.filter { mask[$0] == 255 }
+        SelfTest.check("the pattern never grows into the digits",
+                       walls.allSatisfy { field.cells[$0].y == 0 && field.cells[$0].x == 1 })
+        SelfTest.check("the walls show the current time", engine.clockText == ClockFace.text(for: Date()))
+    }
+}

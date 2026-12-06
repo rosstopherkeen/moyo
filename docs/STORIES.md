@@ -54,7 +54,7 @@ Acceptance:
 - [unit] The clock mask stores 255 for wall pixels, so the shader's `> 0.5` test passes. *(old fix: a byte of 1 made the digits dissolve)*
 - [unit] The digits change on the minute.
 - [unit] Feed 0.037, kill 0.060, 5×5 Laplacian, 4 steps per frame.
-Status: todo
+Status: done
 
 ### S-004 Analog Clock template
 As the user, I see clock hands as walls, with calmer chemistry near them.

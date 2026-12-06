@@ -1,3 +1,4 @@
+import Foundation
 import Metal
 import MoyoKit
 
@@ -78,7 +79,33 @@ final class PatternEngine {
         self.template = template
         load(InitialField.make(for: template, width: width, height: height, using: &rng))
         clearMask()
+        clockText = nil
         starts += 1
+    }
+
+    // MARK: - Clock walls
+
+    /// The time the Digital Clock's walls show, nil when there are none.
+    private(set) var clockText: String?
+    private var nextClockChange = Date.distantPast
+
+    /// Redraws the Digital Clock's walls when the minute has changed.
+    func updateWalls(now: Date = Date()) {
+        guard template == .digitalClock, clockText == nil || now >= nextClockChange else { return }
+        let text = ClockFace.text(for: now)
+        nextClockChange = ClockFace.nextChange(after: now)
+        guard text != clockText else { return }
+        clockText = text
+        setMask(ClockFace.mask(text: text, width: width, height: height))
+    }
+
+    /// The wall mask as the GPU sees it (self-test).
+    func readMask() -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        bytes.withUnsafeMutableBytes {
+            mask.getBytes($0.baseAddress!, bytesPerRow: width, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+        return bytes
     }
 
     /// Replaces the field (both ping-pong textures) with `field`.
@@ -111,6 +138,7 @@ final class PatternEngine {
     func encodeFrame(_ commandBuffer: any MTLCommandBuffer, elapsed: Double) {
         let delta = Chemistry.delta(elapsed: elapsed)
         time += elapsed
+        updateWalls()
         encodeSteps(commandBuffer, count: template.recipe.stepsPerFrame, delta: delta)
     }
 
@@ -167,8 +195,11 @@ final class PatternEngine {
     // MARK: - Textures
 
     private func clearMask() {
-        let zeros = [UInt8](repeating: 0, count: width * height)
-        zeros.withUnsafeBytes {
+        setMask([UInt8](repeating: 0, count: width * height))
+    }
+
+    private func setMask(_ bytes: [UInt8]) {
+        bytes.withUnsafeBytes {
             mask.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
                          withBytes: $0.baseAddress!, bytesPerRow: width)
         }
