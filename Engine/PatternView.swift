@@ -34,6 +34,11 @@ final class PatternView: NSView {
         didSet { if !cycleColours { engine?.ramp = ramp } }
     }
 
+    /// Show Clock: the Digital Clock's digits and the Analog Clock's hands.
+    var showClock = true {
+        didSet { engine?.showClock = showClock }
+    }
+
     /// Cycle Colours: each frame takes its ramp from `ColorCycle` instead.
     var cycleColours = false {
         didSet { if !cycleColours { engine?.ramp = ramp } }
@@ -95,6 +100,7 @@ final class PatternView: NSView {
         }
         engine = PatternEngine(context: context, width: width, height: height, template: template)
         engine?.ramp = ramp
+        engine?.showClock = showClock
     }
 
     // MARK: - Pointer

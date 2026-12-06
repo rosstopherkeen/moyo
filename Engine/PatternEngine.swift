@@ -18,7 +18,7 @@ struct StepUniforms {
     var diffusionU: Float = Chemistry.diffusionU
     var diffusionV: Float = Chemistry.diffusionV
     var layer: Float = 0
-    var pad0: Float = 0
+    var showClock: Float = 1
     var pad1: Float = 0
 }
 
@@ -70,6 +70,7 @@ final class PatternEngine {
             load(old.readField(layer: layer).resampled(width: self.width, height: self.height), layer: layer)
         }
         ramp = old.ramp
+        showClock = old.showClock
         time = old.time
         stepCount = old.stepCount
         starts = old.starts
@@ -115,8 +116,18 @@ final class PatternEngine {
     private var nextClockChange = Date.distantPast
 
     /// Redraws the Digital Clock's walls when the minute has changed.
+    /// Show Clock: false clears the Digital Clock's digits at once and removes
+    /// the Analog Clock's hands from the next step.
+    var showClock = true {
+        didSet {
+            guard showClock != oldValue else { return }
+            clockText = nil
+            if showClock { updateWalls() } else { clearMask() }
+        }
+    }
+
     func updateWalls(now: Date = Date()) {
-        guard template == .digitalClock, clockText == nil || now >= nextClockChange else { return }
+        guard showClock, template == .digitalClock, clockText == nil || now >= nextClockChange else { return }
         let text = ClockFace.text(for: now)
         nextClockChange = ClockFace.nextChange(after: now)
         guard text != clockText else { return }
@@ -181,6 +192,7 @@ final class PatternEngine {
         var uniforms = StepUniforms(delta: delta, time: Float(time), feed: recipe.feed, kill: recipe.kill,
                                     feed2: recipe.feed2, kill2: recipe.kill2,
                                     driftFeed: recipe.driftFeed, driftKill: recipe.driftKill)
+        uniforms.showClock = showClock ? 1 : 0
         if template == .analogClock {
             let hands = ClockFace.handAngles(for: Date())
             (uniforms.hourAngle, uniforms.minuteAngle, uniforms.secondAngle) = (hands.hour, hands.minute, hands.second)

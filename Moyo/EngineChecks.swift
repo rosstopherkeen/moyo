@@ -291,3 +291,28 @@ enum CycleChecks {
         SelfTest.check("turning it off brings the chosen palette back", view.engine?.ramp == model.palette.ramp)
     }
 }
+
+/// S-015: hiding the clock removes the walls at once, in both clock templates.
+@MainActor
+enum ShowClockChecks {
+    static func run() {
+        guard let context = MetalContext.shared,
+              let digital = PatternEngine(context: context, width: 320, height: 200, template: .digitalClock),
+              let analog = PatternEngine(context: context, width: 320, height: 200, template: .analogClock) else { return }
+        digital.updateWalls()
+        digital.showClock = false
+        SelfTest.check("hiding the clock clears the Digital Clock's digits at once", !digital.readMask().contains(255))
+        // Fill the field with V, step once: hidden hands write no walls (U = 1, V = 0).
+        var full = Field(width: 320, height: 200)
+        for i in full.cells.indices { full.cells[i] = SIMD2(0.5, 0.25) }
+        analog.showClock = false
+        analog.load(full)
+        analog.runSteps(1)
+        let centre = analog.readField()[160, 100]
+        SelfTest.check("hiding the clock removes the Analog Clock's hands", centre.y > 0.1, "centre \(centre)")
+        analog.showClock = true
+        analog.load(full)
+        analog.runSteps(1)
+        SelfTest.check("showing it puts the hands back", analog.readField()[160, 100] == SIMD2(1, 0))
+    }
+}

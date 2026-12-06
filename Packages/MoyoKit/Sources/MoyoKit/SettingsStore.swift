@@ -9,6 +9,8 @@ public struct MoyoSettings: Codable, Sendable, Equatable {
     public var palette: PatternPalette = .standard
     /// Cycle Colours: the palette sweeps through the Macintosh tints.
     public var cycleColours = false
+    /// Show Clock: the Digital Clock's digits and the Analog Clock's hands.
+    public var showClock = true
 
     public init(template: PatternTemplate = .standard, palette: PatternPalette = .standard, cycleColours: Bool = false) {
         self.template = template
@@ -21,6 +23,7 @@ public struct MoyoSettings: Codable, Sendable, Equatable {
         template = (try? c.decode(PatternTemplate.self, forKey: .template)) ?? .standard
         palette = (try? c.decode(PatternPalette.self, forKey: .palette)) ?? .standard
         cycleColours = (try? c.decode(Bool.self, forKey: .cycleColours)) ?? false
+        showClock = (try? c.decode(Bool.self, forKey: .showClock)) ?? true
     }
 }
 

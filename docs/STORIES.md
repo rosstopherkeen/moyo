@@ -211,8 +211,8 @@ Screens: settings-look
 Depends: S-003, S-004
 Acceptance:
 - [snap] A Show Clock switch and a font picker with the bundled open-licence fonts, each shown in its own face.
-- [unit] Hiding the clock clears the Digital Clock mask at once. *(old fix: old digits stayed)*
-- [unit] Hiding the clock also removes the Analog Clock hands. *(old fix: the setting was ignored there)*
+- [self] Hiding the clock clears the Digital Clock mask at once. *(old fix: old digits stayed)*
+- [self] Hiding the clock also removes the Analog Clock hands. *(old fix: the setting was ignored there)*
 - [unit] Fonts load from the app bundle; no network is used.
 UX:
 - Flow: Settings > Look > Show Clock off -> the digits or hands vanish at once and the pattern fills their place. Clock Font -> pick a font -> the digits redraw in it.
@@ -221,6 +221,7 @@ UX:
 - Words: "Show Clock", "Clock Font"; each font name drawn in its own face.
 - Access: the switch and pop-up have labels; font names are text, not images.
 Status: todo
+Note: Show Clock is built (Settings > Look). Clock Font waits for the owner to choose which open-licence fonts to bundle and to approve downloading them.
 
 ### S-016 Launch at login
 As the user, I turn on Open at Login in Settings.

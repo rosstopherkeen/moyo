@@ -103,8 +103,14 @@ final class AppModel {
         didSet { if cycleColours != oldValue { store.update { $0.cycleColours = cycleColours } } }
     }
 
+    /// Show Clock: the Digital Clock's digits and the Analog Clock's hands.
+    var showClock: Bool {
+        didSet { if showClock != oldValue { store.update { $0.showClock = showClock } } }
+    }
+
     init() {
         let saved = store.current
+        showClock = saved.showClock
         template = saved.template
         palette = saved.palette
         cycleColours = saved.cycleColours

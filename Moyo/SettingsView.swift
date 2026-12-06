@@ -30,6 +30,9 @@ struct SettingsView: View {
                         Text("Sweeps through the Macintosh colours, 15 seconds each.")
                     }
                 }
+                Section {
+                    Toggle("Show Clock", isOn: Binding(get: { model.showClock }, set: { model.showClock = $0 }))
+                }
             default:
                 Section {
                     Text(tab.placeholder)
@@ -72,7 +75,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// What the tab will hold, until its stories are built.
     var placeholder: String {
         switch self {
-        case .look: "The clock (S-015)."
+        case .look: "Clock Font (S-015)."
         case .displays: "Live Wallpaper and a template for each display (S-024, S-025)."
         case .screensaver: "Use as Screensaver, Classic Screensaver, idle time and hot corners (S-018 to S-022)."
         case .power: "Pause rules (S-027 to S-030)."

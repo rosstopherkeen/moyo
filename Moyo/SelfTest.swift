@@ -41,6 +41,7 @@ enum SelfTest {
             await OpenChecks.run(openWindow: openWindow)
             ClockChecks.run()
             UploadChecks.run()
+            ShowClockChecks.run()
             AliveChecks.run()
 
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")

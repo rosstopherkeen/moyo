@@ -22,7 +22,7 @@ struct StepUniforms {
     float diffusionU;
     float diffusionV;
     float layer;
-    float pad0;
+    float showClock;    // 1 shows the Analog Clock's hands, 0 hides them
     float pad1;
 };
 
@@ -117,7 +117,7 @@ kernel void analogKernel(texture2d<float, access::read>  src [[texture(0)]],
     open = min(smoothstep(0.029f, 0.0292f, md), open);
     open = min(smoothstep(0.020f, 0.022f, sd), open);
     open = min(smoothstep(0.060f, 0.062f, rd), open);
-    if (open < 0.5f) {
+    if (u.showClock > 0.5f && open < 0.5f) {
         dst.write(float4(1, 0, 0, 0), gid);
         return;
     }
@@ -126,6 +126,7 @@ kernel void analogKernel(texture2d<float, access::read>  src [[texture(0)]],
     near = min(smoothstep(0.03f, 0.05f, md), near);
     near = min(smoothstep(0.03f, 0.05f, sd), near);
     near = min(smoothstep(0.03f, 0.05f, rd), near);
+    if (u.showClock < 0.5f) near = 1.0f;   // clock hidden: open-space chemistry everywhere
     float feed = mix(u.feed2, u.feed, near);
     float kill = mix(u.kill2, u.kill, near);
 

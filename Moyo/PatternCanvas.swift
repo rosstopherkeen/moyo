@@ -13,6 +13,7 @@ struct PatternCanvas: NSViewRepresentable {
         view.templateSource = { [model] in model.template }
         view.ramp = ramp
         view.cycleColours = model.cycleColours
+        view.showClock = model.showClock
         return view
     }
 
@@ -20,6 +21,7 @@ struct PatternCanvas: NSViewRepresentable {
         view.template = model.template
         view.ramp = ramp
         view.cycleColours = model.cycleColours
+        view.showClock = model.showClock
     }
 }
 
