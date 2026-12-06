@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import MoyoKit
 import SwiftUI
 
 /// Screenshot mode for agents.
@@ -7,7 +8,7 @@ import SwiftUI
 /// writes <page>-light.png and <page>-dark.png for every window page, and
 /// settings-<tab>-light.png and settings-<tab>-dark.png for every Settings tab, then quits.
 /// Each PNG gets a <page>-<mode>-layout.json with the grid probes (tools/check-layout.swift).
-/// APP_SNAPSHOT_PAGES=viewer limits the pages. Add "settings" to include Settings.
+/// APP_SNAPSHOT_PAGES=viewer limits the pages; APP_TEMPLATE=analogClock picks the template. Add "settings" to include Settings.
 /// Add APP_ACCENT=<id> to see the pages in another accent.
 enum Snapshot {
     static func runIfRequested(model: AppModel, openSettings: OpenSettingsAction) {
@@ -19,6 +20,8 @@ enum Snapshot {
             NSApp.terminate(nil)
             return
         }
+        // APP_TEMPLATE=<raw value> shows another template, e.g. analogClock.
+        if let raw = env["APP_TEMPLATE"], let template = PatternTemplate(rawValue: raw) { model.template = template }
         let only = env["APP_SNAPSHOT_PAGES"].map { Set($0.split(separator: ",").map(String.init)) }
         Task {
             // A sleeping display gives screencapture nothing. Declaring user

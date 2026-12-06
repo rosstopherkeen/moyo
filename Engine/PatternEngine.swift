@@ -144,9 +144,14 @@ final class PatternEngine {
 
     func encodeSteps(_ commandBuffer: any MTLCommandBuffer, count: Int, delta: Float) {
         let recipe = template.recipe
-        var uniforms = StepUniforms(delta: delta, time: Float(time), feed: recipe.feed, kill: recipe.kill)
+        var uniforms = StepUniforms(delta: delta, time: Float(time), feed: recipe.feed, kill: recipe.kill,
+                                    feed2: recipe.feed2, kill2: recipe.kill2)
+        if template == .analogClock {
+            let hands = ClockFace.handAngles(for: Date())
+            (uniforms.hourAngle, uniforms.minuteAngle, uniforms.secondAngle) = (hands.hour, hands.minute, hands.second)
+        }
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
-        encoder.setComputePipelineState(context.kernel("digitalKernel"))
+        encoder.setComputePipelineState(context.kernel(kernelName))
         encoder.setTexture(mask, index: 2)
         encoder.setBytes(&uniforms, length: MemoryLayout<StepUniforms>.stride, index: 0)
         let threads = MTLSize(width: width, height: height, depth: 1)
@@ -159,6 +164,14 @@ final class PatternEngine {
         }
         encoder.endEncoding()
         stepCount += count
+    }
+
+    /// The compute kernel in Shaders.metal that steps this template.
+    private var kernelName: String {
+        switch template {
+        case .analogClock: "analogKernel"
+        case .digitalClock, .tiledWaves, .cellularMembrane, .reactionWaves: "digitalKernel"
+        }
     }
 
     /// Runs `count` steps now and waits for them (self-test and tests only).

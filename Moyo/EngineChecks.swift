@@ -112,3 +112,25 @@ enum ClockChecks {
         SelfTest.check("the walls show the current time", engine.clockText == ClockFace.text(for: Date()))
     }
 }
+
+/// S-004 to S-007: each template's field is still alive after a long run.
+@MainActor
+enum AliveChecks {
+    static func run(_ template: PatternTemplate, steps: Int = 2000, check: (Field) -> (Bool, String)) {
+        guard let context = MetalContext.shared,
+              let engine = PatternEngine(context: context, width: 480, height: 300, template: template) else {
+            SelfTest.check("\(template.title) starts", false)
+            return
+        }
+        engine.runSteps(steps)
+        let (ok, detail) = check(engine.readField())
+        SelfTest.check("\(template.title) is still alive after \(steps) steps", ok, detail)
+    }
+
+    static func run() {
+        run(.analogClock) { field in
+            let alive = field.count(vAbove: 0.1)
+            return (alive > 0, "\(alive) cells with V above 0.1")
+        }
+    }
+}

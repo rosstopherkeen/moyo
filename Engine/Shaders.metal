@@ -83,6 +83,55 @@ kernel void digitalKernel(texture2d<float, access::read>  src  [[texture(0)]],
 }
 
 // ---------------------------------------------------------------------------
+// Analog Clock. The hands and the hub are walls (U = 1, V = 0); feed and kill
+// shift from the open-space preset (feed, kill) to the calmer one (feed2,
+// kill2) near them. Hand lengths match ClockFace in MoyoKit.
+// ---------------------------------------------------------------------------
+
+static float distanceToSegment(float2 a, float2 b, float2 p) {
+    float2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0f, 1.0f);
+    return length(pa - ba * h);
+}
+
+kernel void analogKernel(texture2d<float, access::read>  src [[texture(0)]],
+                         texture2d<float, access::write> dst [[texture(1)]],
+                         constant StepUniforms&          u   [[buffer(0)]],
+                         uint2                           gid [[thread_position_in_grid]]) {
+    const uint W = src.get_width(), H = src.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+    // Centred, measured in the shorter side, y up.
+    float minSide = min(float(W), float(H));
+    float2 p = float2((float(gid.x) - float(W) * 0.5f) / minSide, (float(H) * 0.5f - float(gid.y)) / minSide);
+
+    float2 c = float2(0);
+    float hd = distanceToSegment(c, float2(cos(u.hourAngle), sin(u.hourAngle)) * 0.20f, p);
+    float md = distanceToSegment(c, float2(cos(u.minuteAngle), sin(u.minuteAngle)) * 0.30f, p);
+    float sd = distanceToSegment(c, float2(cos(u.secondAngle), sin(u.secondAngle)) * 0.38f, p);
+    float rd = length(p);
+
+    // 0 inside a hand or the hub, 1 in open space.
+    float open = smoothstep(0.040f, 0.042f, hd);
+    open = min(smoothstep(0.029f, 0.0292f, md), open);
+    open = min(smoothstep(0.020f, 0.022f, sd), open);
+    open = min(smoothstep(0.060f, 0.062f, rd), open);
+    if (open < 0.5f) {
+        dst.write(float4(1, 0, 0, 0), gid);
+        return;
+    }
+    // A softer, wider zone around each element for the chemistry.
+    float near = smoothstep(0.03f, 0.05f, hd);
+    near = min(smoothstep(0.03f, 0.05f, md), near);
+    near = min(smoothstep(0.03f, 0.05f, sd), near);
+    near = min(smoothstep(0.03f, 0.05f, rd), near);
+    float feed = mix(u.feed2, u.feed, near);
+    float kill = mix(u.kill2, u.kill, near);
+
+    float2 uv = src.read(gid).rg;
+    dst.write(float4(react(uv, laplacianWide(src, gid, W, H), feed, kill, u), 0, 0), gid);
+}
+
+// ---------------------------------------------------------------------------
 // Display: one oversized triangle covers the screen; V goes through the ramp.
 // ---------------------------------------------------------------------------
 

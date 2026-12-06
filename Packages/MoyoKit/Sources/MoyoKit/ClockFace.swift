@@ -62,4 +62,22 @@ public enum ClockFace {
             NSNumber(value: kNumberSpacingType), NSNumber(value: kMonospacedNumbersSelector))
         return CTFontCreateWithFontDescriptor(descriptor, CTFontGetSize(font), nil)
     }
+
+    // MARK: - Analog hands
+
+    /// Hand lengths as a share of the field's shorter side.
+    public static let hourLength: Float = 0.20
+    public static let minuteLength: Float = 0.30
+    public static let secondLength: Float = 0.38
+
+    /// Hand angles in radians, counter-clockwise from 3 o'clock (so 12 is π/2).
+    /// The second hand sweeps: it includes the fraction of the current second.
+    public static func handAngles(for date: Date, calendar: Calendar = .autoupdatingCurrent)
+        -> (hour: Float, minute: Float, second: Float) {
+        let parts = calendar.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+        let h = Float((parts.hour ?? 0) % 12), m = Float(parts.minute ?? 0)
+        let s = Float(parts.second ?? 0) + Float(parts.nanosecond ?? 0) / 1_000_000_000
+        let turn = 2 * Float.pi, top = Float.pi / 2
+        return (top - (h / 12 + m / 720) * turn, top - (m / 60 + s / 3600) * turn, top - s / 60 * turn)
+    }
 }

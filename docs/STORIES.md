@@ -64,8 +64,8 @@ Acceptance:
 - [snap] Hour, minute and second hands and the hub are visible; the second hand sweeps smoothly.
 - [unit] The starting seed is a ring outside the second hand's reach, so the walls never erase it and V never reaches 0 everywhere. *(old fix: a centre seed died)*
 - [unit] Feed and kill shift from 0.037 / 0.060 in open space to 0.014 / 0.054 near the hands.
-- [unit] After 2,000 steps the field is still alive (some V above 0.1).
-Status: todo
+- [self] After 2,000 steps the field is still alive (some V above 0.1).
+Status: done
 
 ### S-005 Tiled Waves template
 As the user, I see a lattice that shifts from holes in the centre to mazes at the edges.

@@ -22,7 +22,7 @@ final class MetalContext {
     private let kernels: [String: any MTLComputePipelineState]
     private let displays: [String: any MTLRenderPipelineState]
 
-    static let kernelNames = ["digitalKernel"]
+    static let kernelNames = ["digitalKernel", "analogKernel"]
     static let fragmentNames = ["rampFragment"]
 
     /// Fails, and logs why, rather than trapping: a crash would take the
