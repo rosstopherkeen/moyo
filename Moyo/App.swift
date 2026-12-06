@@ -58,9 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Where settings live. The real file comes with S-010
-/// (`/Users/Shared/Moyo/settings.json`); tests and snapshots point
-/// APP_SETTINGS at a folder in /tmp so they never touch it.
+/// Where settings live: `/Users/Shared/Moyo/settings.json`, which the
+/// screensaver can read too. Tests and snapshots point APP_SETTINGS at a
+/// folder in /tmp so they never touch it.
 enum SettingsLocation {
     /// True when APP_SETTINGS points somewhere else (tests, snapshots).
     static var isOverridden: Bool {
@@ -78,11 +78,24 @@ enum SettingsLocation {
 /// App-wide state that menus, toolbars and views share.
 @Observable
 final class AppModel {
-    /// The template shown in the Moyo window. Picking it comes with S-002.
-    var template: PatternTemplate = .standard
+    /// `settings.json` in SettingsLocation.folder: what Moyo shows survives a restart.
+    let store = SettingsStore(folder: SettingsLocation.folder)
+
+    /// The template shown in the Moyo window.
+    var template: PatternTemplate {
+        didSet { if template != oldValue { store.update { $0.template = template } } }
+    }
 
     /// The colours the pattern is drawn in.
-    var palette: PatternPalette = .standard
+    var palette: PatternPalette {
+        didSet { if palette != oldValue { store.update { $0.palette = palette } } }
+    }
+
+    init() {
+        let saved = store.current
+        template = saved.template
+        palette = saved.palette
+    }
 
     /// The page the Moyo window shows. Only snapshot mode changes it.
     var page: WindowPage = .viewer

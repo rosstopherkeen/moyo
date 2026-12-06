@@ -140,7 +140,7 @@ Acceptance:
 - [unit] A missing or damaged file falls back to built-in defaults (Digital Clock, Classic).
 - [unit] Reading and writing from four threads at once neither crashes nor tears a value. *(old fix: one view per display raced on settings)*
 - [self] After each save a Darwin notification `com.rosskeen.moyo.settings-changed` is posted.
-Status: todo
+Status: done
 
 ## M2 Menu bar: Moyo in the background
 

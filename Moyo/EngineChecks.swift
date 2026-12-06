@@ -196,3 +196,24 @@ enum ResizeChecks {
         window.setContentSize(window.contentRect(forFrameRect: NSRect(origin: .zero, size: size)).size)
     }
 }
+
+/// S-010: every save announces itself to other processes.
+@MainActor
+enum SettingsChecks {
+    nonisolated(unsafe) static var heard = 0
+
+    static func run(model: AppModel) async {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in SettingsChecks.heard += 1 },
+                                        SettingsStore.changedNotification as CFString, nil, .deliverImmediately)
+        let before = heard
+        model.palette = .green
+        for _ in 0..<200 where heard == before { try? await Task.sleep(for: .milliseconds(5)) }
+        SelfTest.check("saving posts com.rosskeen.moyo.settings-changed", heard > before)
+        let onDisk = SettingsStore(folder: SettingsLocation.folder).current
+        SelfTest.check("the palette is saved to settings.json", onDisk.palette == .green,
+                       "file says \(onDisk.palette)")
+        model.palette = .standard
+        CFNotificationCenterRemoveEveryObserver(center, nil)
+    }
+}
