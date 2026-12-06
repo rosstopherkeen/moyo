@@ -1,0 +1,56 @@
+# XcodeGen spec. `xcodegen generate` writes Moyo.xcodeproj (not in git).
+# build.sh runs it, so you never need to open Xcode.
+#
+# Targets now: the Moyo app. The screensaver extension (S-017/S-018) and the
+# Classic Screensaver `.saver` (S-020) are added as their own targets when
+# those stories are built; they will compile the same engine sources.
+name: Moyo
+options:
+  bundleIdPrefix: com.rosskeen
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: NO
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    DEAD_CODE_STRIPPING: YES
+packages:
+  MoyoKit:
+    path: Packages/MoyoKit
+targets:
+  Moyo:
+    type: application
+    platform: macOS
+    sources:
+      - path: Moyo
+    resources:
+      - path: Resources
+        optional: true
+    dependencies:
+      - package: MoyoKit
+    info:
+      path: Moyo/Info.plist
+      properties:
+        CFBundleName: Moyo
+        CFBundleDisplayName: Moyo
+        CFBundleIconFile: AppIcon
+        CFBundleIconName: AppIcon
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.entertainment
+        LSMinimumSystemVersion: "26.0"
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rosskeen.moyo
+        PRODUCT_NAME: Moyo
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGNING_ALLOWED: NO
