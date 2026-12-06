@@ -1,3 +1,4 @@
+import AppKit
 import MoyoKit
 import SwiftUI
 
@@ -5,14 +6,17 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    /// In full screen the toolbar hides, so the pattern fills the display.
+    @State private var isFullScreen = false
 
     var body: some View {
         Group {
             if model.page == .unavailable || MetalContext.shared == nil {
                 PatternUnavailable()
             } else {
-                // Below the toolbar at rest (docs/DESIGN.md); full screen hides the toolbar.
+                // Below the toolbar at rest (docs/DESIGN.md); edge to edge in full screen.
                 PatternCanvas(model: model, ramp: model.palette.ramp)
+                    .ignoresSafeArea(edges: isFullScreen ? .all : [])
                     .accessibilityElement()
                     .accessibilityAddTraits(.isImage)
                     .accessibilityLabel("Pattern: \(model.template.title), \(model.palette.title) palette")
@@ -28,6 +32,12 @@ struct ContentView: View {
                 PalettePicker(model: model)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in
+            isFullScreen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { _ in
+            isFullScreen = false
+        }
         .task {
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
@@ -41,4 +51,6 @@ enum WindowPage: String, CaseIterable {
     case viewer
     /// The message shown when Metal cannot start.
     case unavailable = "viewer-unavailable"
+    /// The pattern in full screen.
+    case fullScreen = "viewer-fullscreen"
 }

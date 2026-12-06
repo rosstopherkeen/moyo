@@ -119,7 +119,8 @@ As the user, I press Control-Command-F and the pattern fills the screen.
 Screens: viewer-fullscreen
 Depends: S-001
 Acceptance:
-- [snap] Full screen shows only the pattern, no window chrome; the pointer hides after two seconds still.
+- [snap] Full screen shows only the pattern, no window chrome.
+- [manual] The pointer hides after two seconds still.
 - [self] The simulation is rebuilt at the new size without a black frame.
 - [manual] Esc or Control-Command-F leaves full screen.
 UX:
@@ -128,7 +129,7 @@ UX:
 - States: moving the pointer to the top shows the menu bar and toolbar, as in any full-screen app.
 - Words: Apple's "Enter Full Screen" / "Exit Full Screen".
 - Access: keyboard-only enter and exit; VoiceOver reads the same pattern label as the window.
-Status: todo
+Status: done
 
 ### S-010 Settings survive a restart
 As the user, I quit and reopen Moyo and it shows the same template and palette.

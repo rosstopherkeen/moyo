@@ -174,3 +174,25 @@ enum PaletteChecks {
         model.palette = .standard
     }
 }
+
+/// S-009: a new size carries the pattern over instead of starting again.
+@MainActor
+enum ResizeChecks {
+    static func run() async {
+        guard let view = EngineChecks.patternView(), let window = view.window, let before = view.engine else {
+            SelfTest.check("resizing keeps the pattern", false, "no pattern view")
+            return
+        }
+        let size = window.frame.size
+        window.setContentSize(NSSize(width: size.width + 160, height: size.height + 100))
+        for _ in 0..<500 where view.engine === before { try? await Task.sleep(for: .milliseconds(2)) }
+        if let after = view.engine, after !== before {
+            let alive = after.readField().count(vAbove: 0.1)
+            SelfTest.check("a new size rebuilds the simulation without restarting it (\(after.width)x\(after.height), \(alive) live cells)",
+                           after.starts == before.starts && after.stepCount >= before.stepCount && alive > 0)
+        } else {
+            SelfTest.check("a new size rebuilds the simulation", false, "the engine was not rebuilt")
+        }
+        window.setContentSize(window.contentRect(forFrameRect: NSRect(origin: .zero, size: size)).size)
+    }
+}

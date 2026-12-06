@@ -31,6 +31,29 @@ public struct Field: Sendable, Equatable {
         }
     }
 
+    /// The field stretched to a new size (bilinear), so a resized window keeps
+    /// its pattern instead of starting over.
+    public func resampled(width newWidth: Int, height newHeight: Int) -> Field {
+        var out = Field(width: newWidth, height: newHeight)
+        let sx = Float(width) / Float(newWidth), sy = Float(height) / Float(newHeight)
+        cells.withUnsafeBufferPointer { src in
+            out.cells.withUnsafeMutableBufferPointer { dst in
+                for y in 0..<newHeight {
+                    let fy = max((Float(y) + 0.5) * sy - 0.5, 0)
+                    let y0 = min(Int(fy), height - 1), y1 = min(y0 + 1, height - 1), ty = fy - Float(y0)
+                    for x in 0..<newWidth {
+                        let fx = max((Float(x) + 0.5) * sx - 0.5, 0)
+                        let x0 = min(Int(fx), width - 1), x1 = min(x0 + 1, width - 1), tx = fx - Float(x0)
+                        let top = src[y0 * width + x0] * (1 - tx) + src[y0 * width + x1] * tx
+                        let bottom = src[y1 * width + x0] * (1 - tx) + src[y1 * width + x1] * tx
+                        dst[y * newWidth + x] = top * (1 - ty) + bottom * ty
+                    }
+                }
+            }
+        }
+        return out
+    }
+
     /// The number of cells whose V is above `threshold`.
     public func count(vAbove threshold: Float) -> Int {
         cells.reduce(0) { $0 + ($1.y > threshold ? 1 : 0) }

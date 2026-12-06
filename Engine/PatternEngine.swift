@@ -58,7 +58,21 @@ final class PatternEngine {
     /// How many times the field was started (each start reseeds).
     private(set) var starts = 0
 
-    init?(context: MetalContext, width: Int, height: Int, template: PatternTemplate) {
+    /// A new engine at another size that carries on with `old`'s pattern,
+    /// stretched to fit: a resize or a move to full screen shows no black
+    /// frame and no restart.
+    convenience init?(resizing old: PatternEngine, width: Int, height: Int) {
+        self.init(context: old.context, width: width, height: height, template: old.template, seeded: false)
+        for layer in old.layers.indices {
+            load(old.readField(layer: layer).resampled(width: self.width, height: self.height), layer: layer)
+        }
+        ramp = old.ramp
+        time = old.time
+        stepCount = old.stepCount
+        starts = old.starts
+    }
+
+    init?(context: MetalContext, width: Int, height: Int, template: PatternTemplate, seeded: Bool = true) {
         self.context = context
         self.width = max(width, 1)
         self.height = max(height, 1)
@@ -71,7 +85,7 @@ final class PatternEngine {
         }
         layers = [[a, b]]
         mask = m
-        start(template)
+        if seeded { start(template) } else { clearMask() }
     }
 
     /// Restarts the field with `template` and a new random seed.

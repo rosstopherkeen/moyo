@@ -22,6 +22,8 @@ struct MoyoApp: App {
                 .themed()
                 .overlay { if GridOverlay.enabled { GridOverlay() } }
                 .frame(minWidth: 480, minHeight: 320)
+                // Full screen shows only the pattern; the toolbar comes back with the menu bar.
+                .windowToolbarFullScreenVisibility(.onHover)
         }
         .defaultSize(width: 960, height: 600)
         .windowToolbarStyle(.unified)

@@ -42,8 +42,14 @@ enum Snapshot {
                 NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
                 for page in WindowPage.allCases where only?.contains(page.rawValue) ?? true {
                     model.page = page
-                    try? await Task.sleep(for: .seconds(0.8))
+                    let main = NSApp.windows.first { $0.canBecomeMain && !$0.isSheet }
+                    if page == .fullScreen { main?.toggleFullScreen(nil) }
+                    try? await Task.sleep(for: .seconds(page == .fullScreen ? 3 : 0.8))
                     capture(to: "\(dir)/\(page.rawValue)-\(mode).png")
+                    if page == .fullScreen {
+                        main?.toggleFullScreen(nil)
+                        try? await Task.sleep(for: .seconds(2))
+                    }
                 }
                 model.page = .viewer
             }

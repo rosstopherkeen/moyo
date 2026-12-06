@@ -83,8 +83,35 @@ final class PatternView: NSView {
 
     private func makeEngine(width: Int, height: Int) {
         guard let context = MetalContext.shared else { return }
+        if let old = engine, old.template == template,
+           let resized = PatternEngine(resizing: old, width: width, height: height) {
+            engine = resized
+            return
+        }
         engine = PatternEngine(context: context, width: width, height: height, template: template)
         engine?.ramp = ramp
+    }
+
+    // MARK: - Pointer
+
+    /// In full screen the pointer hides after this many seconds without moving.
+    static let pointerIdleDelay: CFTimeInterval = 2
+    private var pointerLocation = NSPoint.zero
+    private var pointerMoved: CFTimeInterval = 0
+    /// True once the pointer was hidden; it shows again by itself when moved.
+    private(set) var pointerHidden = false
+
+    private func hidePointerWhenIdle(now: CFTimeInterval) {
+        let location = NSEvent.mouseLocation
+        if location != pointerLocation || pointerMoved == 0 {
+            pointerLocation = location
+            pointerMoved = now
+            pointerHidden = false
+        }
+        guard window?.styleMask.contains(.fullScreen) == true, window?.isKeyWindow == true,
+              !pointerHidden, now - pointerMoved >= Self.pointerIdleDelay else { return }
+        NSCursor.setHiddenUntilMouseMoves(true)
+        pointerHidden = true
     }
 
     // MARK: - Frames
@@ -117,6 +144,7 @@ final class PatternView: NSView {
               let commandBuffer = context.queue.makeCommandBuffer() else { return }
         if let wanted = templateSource?(), wanted != template { template = wanted }
         let now = link.timestamp
+        hidePointerWhenIdle(now: now)
         let elapsed = lastFrame == 0 ? 1.0 / 60 : now - lastFrame
         lastFrame = now
         engine.encodeFrame(commandBuffer, elapsed: elapsed)
