@@ -12,11 +12,22 @@ final class PatternView: NSView {
     private var lastFrame: CFTimeInterval = 0
     /// Frames drawn since the view went on screen.
     private(set) var framesDrawn = 0
+    /// The frame count when the field last restarted for a new template.
+    private(set) var lastStartFrame = 0
 
     /// The template to run. Changing it restarts the field.
     var template: PatternTemplate = .standard {
-        didSet { if template != oldValue { engine?.start(template) } }
+        didSet {
+            if template != oldValue, engine?.template != template {
+                engine?.start(template)
+                lastStartFrame = framesDrawn
+            }
+        }
     }
+
+    /// Read at the start of every frame, so a switch lands on the very next
+    /// frame instead of waiting for the view hierarchy to update.
+    var templateSource: (() -> PatternTemplate)?
 
     /// The colour ramp. Changing it recolours the next frame; the field keeps running.
     var ramp: ColorRamp = .classic {
@@ -104,6 +115,7 @@ final class PatternView: NSView {
         guard let engine, let context = MetalContext.shared,
               let drawable = metalLayer.nextDrawable(),
               let commandBuffer = context.queue.makeCommandBuffer() else { return }
+        if let wanted = templateSource?(), wanted != template { template = wanted }
         let now = link.timestamp
         let elapsed = lastFrame == 0 ? 1.0 / 60 : now - lastFrame
         lastFrame = now

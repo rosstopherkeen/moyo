@@ -45,3 +45,13 @@ func classicRamp() {
     #expect(ColorRamp.classic.stops.count == 4)
     #expect(ColorRamp.classic.isAscending)
 }
+
+@Test("Each start uses a fresh random seed")
+func freshSeed() {
+    var rng = SystemRandomNumberGenerator()
+    for template in PatternTemplate.allCases {
+        let a = InitialField.make(for: template, width: 160, height: 100, using: &rng)
+        let b = InitialField.make(for: template, width: 160, height: 100, using: &rng)
+        #expect(a != b, "two starts of \(template.title) were identical")
+    }
+}

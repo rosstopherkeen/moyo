@@ -27,6 +27,7 @@ struct MoyoApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             ToolbarCommands()
+            TemplateCommands(model: model)
         }
 
         Settings {

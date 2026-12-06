@@ -4,18 +4,19 @@ import SwiftUI
 /// The running pattern in SwiftUI: a `PatternView` that follows the model's
 /// template and colour ramp.
 struct PatternCanvas: NSViewRepresentable {
-    var template: PatternTemplate
+    var model: AppModel
     var ramp: ColorRamp
 
     func makeNSView(context: Context) -> PatternView {
         let view = PatternView(frame: .zero)
-        view.template = template
+        view.template = model.template
+        view.templateSource = { [model] in model.template }
         view.ramp = ramp
         return view
     }
 
     func updateNSView(_ view: PatternView, context: Context) {
-        view.template = template
+        view.template = model.template
         view.ramp = ramp
     }
 }

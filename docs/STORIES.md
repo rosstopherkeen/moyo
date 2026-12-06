@@ -43,7 +43,7 @@ UX:
 - States: the current template has a checkmark. No empty or error state.
 - Words: menu title "Template"; items Digital Clock, Analog Clock, Tiled Waves, Cellular Membrane, Reaction Waves; tooltip "Choose the pattern's template".
 - Access: keyboard ⌘1 to ⌘5 and the View menu; VoiceOver "Template, Digital Clock, pop-up button".
-Status: todo
+Status: done
 
 ### S-003 Digital Clock template
 As the user, I see the current time as walls the pattern flows around.

@@ -69,3 +69,25 @@ enum EngineChecks {
         return nil
     }
 }
+
+/// S-002: switching templates restarts the field within one frame.
+@MainActor
+enum SwitchChecks {
+    static func run(model: AppModel) async {
+        guard let view = EngineChecks.patternView(), let before = view.engine?.starts else {
+            SelfTest.check("switching templates restarts the field", false, "no pattern view")
+            return
+        }
+        let frames = view.framesDrawn
+        model.template = .tiledWaves
+        // Wait for SwiftUI to pass the change on, then count the frames drawn meanwhile.
+        for _ in 0..<200 where view.engine?.template != .tiledWaves {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        let engine = view.engine
+        SelfTest.check("switching templates restarts the field within one frame",
+                       engine?.template == .tiledWaves && (engine?.starts ?? 0) > before && view.lastStartFrame - frames <= 1,
+                       "template \(engine?.template.title ?? "none"), frames \(view.lastStartFrame - frames)")
+        model.template = .standard
+    }
+}
