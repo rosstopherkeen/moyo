@@ -36,6 +36,7 @@ enum SelfTest {
             await ResizeChecks.run()
             await SettingsChecks.run(model: model)
             ClockChecks.run()
+            UploadChecks.run()
             AliveChecks.run()
 
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")

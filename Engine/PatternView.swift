@@ -150,7 +150,7 @@ final class PatternView: NSView {
         engine.encodeFrame(commandBuffer, elapsed: elapsed)
         engine.encodeDisplay(commandBuffer, into: drawable.texture)
         commandBuffer.present(drawable)
-        commandBuffer.commit()
+        engine.commit(commandBuffer)
         framesDrawn += 1
     }
 }

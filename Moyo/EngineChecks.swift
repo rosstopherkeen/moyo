@@ -217,3 +217,20 @@ enum SettingsChecks {
         CFNotificationCenterRemoveEveryObserver(center, nil)
     }
 }
+
+/// Writes wait for the GPU: a field loaded while steps are still running
+/// must not be overwritten by them.
+@MainActor
+enum UploadChecks {
+    static func run() {
+        guard let context = MetalContext.shared,
+              let engine = PatternEngine(context: context, width: 480, height: 300, template: .tiledWaves),
+              let commandBuffer = context.queue.makeCommandBuffer() else { return }
+        engine.encodeSteps(commandBuffer, count: 2000, delta: Chemistry.maxDelta)
+        engine.commit(commandBuffer)              // still running on the GPU
+        var known = Field(width: 480, height: 300)
+        known.cells[1234] = SIMD2(0.25, 0.75)
+        engine.load(known)
+        SelfTest.check("a new field waits for the frame still on the GPU", engine.readField() == known)
+    }
+}

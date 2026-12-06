@@ -57,6 +57,9 @@ final class PatternEngine {
     private(set) var time: Double = 0
     /// How many times the field was started (each start reseeds).
     private(set) var starts = 0
+    /// The last command buffer sent to the GPU. CPU writes to the textures
+    /// wait for it, so a frame never mixes old and new data.
+    private var inFlight: (any MTLCommandBuffer)?
 
     /// A new engine at another size that carries on with `old`'s pattern,
     /// stretched to fit: a resize or a move to full screen shows no black
@@ -123,6 +126,7 @@ final class PatternEngine {
 
     /// The wall mask as the GPU sees it (self-test).
     func readMask() -> [UInt8] {
+        waitForGPU()
         var bytes = [UInt8](repeating: 0, count: width * height)
         bytes.withUnsafeMutableBytes {
             mask.getBytes($0.baseAddress!, bytesPerRow: width, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
@@ -132,6 +136,7 @@ final class PatternEngine {
 
     /// Replaces a layer's field (both ping-pong textures) with `field`.
     func load(_ field: Field, layer: Int = 0) {
+        waitForGPU()
         precondition(field.width == width && field.height == height)
         if layer >= layers.count {
             guard let a = Self.makeTexture(context, .rg32Float, width, height),
@@ -152,6 +157,7 @@ final class PatternEngine {
 
     /// A layer's field as it stands after the last completed command buffer.
     func readField(layer: Int = 0) -> Field {
+        waitForGPU()
         var field = Field(width: width, height: height)
         field.cells.withUnsafeMutableBytes { bytes in
             layers[layer][current[layer]].getBytes(bytes.baseAddress!, bytesPerRow: width * MemoryLayout<SIMD2<Float>>.stride,
@@ -234,8 +240,8 @@ final class PatternEngine {
             time += Double(batch) / Double(template.recipe.stepsPerFrame * 60)
             left -= batch
         }
-        commandBuffer.commit()
-        commandBuffer.waitUntilCompleted()
+        commit(commandBuffer)
+        waitForGPU()
     }
 
     // MARK: - Display
@@ -261,6 +267,21 @@ final class PatternEngine {
         encoder.endEncoding()
     }
 
+    // MARK: - GPU
+
+    /// Sends a command buffer that uses this engine's textures.
+    func commit(_ commandBuffer: any MTLCommandBuffer) {
+        commandBuffer.commit()
+        inFlight = commandBuffer
+    }
+
+    /// Blocks until the GPU has finished the last command buffer. Writes and
+    /// read-backs call it; it returns at once when nothing is running.
+    private func waitForGPU() {
+        inFlight?.waitUntilCompleted()
+        inFlight = nil
+    }
+
     // MARK: - Textures
 
     private func clearMask() {
@@ -268,6 +289,7 @@ final class PatternEngine {
     }
 
     private func setMask(_ bytes: [UInt8]) {
+        waitForGPU()
         bytes.withUnsafeBytes {
             mask.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
                          withBytes: $0.baseAddress!, bytesPerRow: width)

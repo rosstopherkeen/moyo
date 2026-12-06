@@ -4,7 +4,7 @@ About 2,700 lines across the app, Engine and MoyoKit; no file passes 300 lines.
 The structure is sound for M1. Nothing here is `Strong`, so nothing was
 refactored unattended.
 
-## Field uploads while the GPU is still drawing  [Worth exploring]
+## Field uploads while the GPU is still drawing  [Worth exploring, done]
 
 Files: Engine/PatternEngine.swift (`load`, `setMask`), Engine/PatternView.swift
 Signal: state written by the CPU into textures the GPU may still be reading.
@@ -42,6 +42,10 @@ Problem: the drift and layer-B pull exist in both languages so unit tests can
 check them; an edit to one can miss the other.
 Proposal: none yet. The GPU self-test (alive and flood checks) already catches
 a broken shader; a shared C header would add build complexity for two lines.
+
+Done: the engine keeps the last command buffer it sent (`commit`) and every
+write or read-back waits for it first (`waitForGPU`). Self-test: "a new field
+waits for the frame still on the GPU".
 
 ## Top recommendation
 
