@@ -174,6 +174,37 @@ kernel void cellularKernel(texture2d<float, access::read>  src [[texture(0)]],
 }
 
 // ---------------------------------------------------------------------------
+// Reaction Waves: two layers on the four-neighbour stencil (the wide one is
+// too diffusive for low-feed presets). Layer A (layer 0) runs feed and kill.
+// Layer B (layer 1) reads layer A's V from `other` and moves between Chaos
+// (feed, kill) and Waves (feed2, kill2). Mirrors ReactionWaves in MoyoKit.
+// ---------------------------------------------------------------------------
+
+static float2 laplacian4(texture2d<float, access::read> tex, uint2 gid, uint W, uint H) {
+    int x = int(gid.x), y = int(gid.y);
+    float2 s = tex.read(clampCoord(x - 1, y, W, H)).rg + tex.read(clampCoord(x + 1, y, W, H)).rg
+             + tex.read(clampCoord(x, y - 1, W, H)).rg + tex.read(clampCoord(x, y + 1, W, H)).rg;
+    return s - tex.read(gid).rg * 4.0f;
+}
+
+kernel void wavesKernel(texture2d<float, access::read>  src   [[texture(0)]],
+                        texture2d<float, access::write> dst   [[texture(1)]],
+                        texture2d<float, access::read>  other [[texture(2)]],
+                        constant StepUniforms&          u     [[buffer(0)]],
+                        uint2                           gid   [[thread_position_in_grid]]) {
+    const uint W = src.get_width(), H = src.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+    float feed = u.feed, kill = u.kill;
+    if (u.layer > 0.5f) {
+        float pull = smoothstep(0.3f, 0.2f, other.read(gid).g);
+        feed = mix(u.feed, u.feed2, pull);
+        kill = mix(u.kill, u.kill2, pull);
+    }
+    float2 uv = src.read(gid).rg;
+    dst.write(float4(react(uv, laplacian4(src, gid, W, H), feed, kill, u), 0, 0), gid);
+}
+
+// ---------------------------------------------------------------------------
 // Display: one oversized triangle covers the screen; V goes through the ramp.
 // ---------------------------------------------------------------------------
 
@@ -220,4 +251,18 @@ fragment float4 invertedRampFragment(VertexOut in [[stage_in]],
     float v = field.sample(smp, in.texCoord).g * ramp.gain;
     return float4(rampColor(v, float4(ramp.stop[3].rgb, ramp.stop[0].a), float4(ramp.stop[2].rgb, ramp.stop[1].a),
                                float4(ramp.stop[1].rgb, ramp.stop[2].a), float4(ramp.stop[0].rgb, ramp.stop[3].a)), 1);
+}
+
+// Reaction Waves: layer B sampled at three scales and stacked, then the ramp.
+fragment float4 wavesFragment(VertexOut in [[stage_in]],
+                              texture2d<float> layerB [[texture(0)]],
+                              constant RampUniforms& ramp [[buffer(0)]],
+                              sampler smp [[sampler(0)]]) {
+    float2 uv = in.texCoord;
+    float s1 = smoothstep(0.05f, 0.25f, layerB.sample(smp, uv * 0.5f).g);
+    float s2 = smoothstep(0.05f, 0.25f, layerB.sample(smp, uv * 0.9f).g);
+    float s3 = smoothstep(0.05f, 0.25f, layerB.sample(smp, uv * 1.3f).g);
+    s1 = s1 * s1 * s1;
+    float v = mix(0.0f, mix(0.0f, (1.0f - s3) * 0.2f + 0.8f, 1.0f - s2) * 0.5f + 0.5f, 1.0f - s1);
+    return float4(rampColor(v, ramp.stop[0], ramp.stop[1], ramp.stop[2], ramp.stop[3]), 1);
 }

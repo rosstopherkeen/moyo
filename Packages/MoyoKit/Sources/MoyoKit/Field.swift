@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// One simulation grid: U and V per cell, row by row from the top-left.
 /// The engine uploads it to the GPU as the starting state.
@@ -52,7 +53,9 @@ public enum InitialField {
         case .cellularMembrane:
             seedBlob(&field, using: &rng)
             return field
-        case .digitalClock, .reactionWaves:
+        case .reactionWaves:
+            return WavesLattice.seed(layer: 0, plan: WavesLattice.plan(using: &rng), width: width, height: height)
+        case .digitalClock:
             break
         }
         // A few blobs scattered at random. V = 0 everywhere is an absorbing
@@ -104,6 +107,75 @@ extension InitialField {
                 if shade > 0 { field.cells[y * field.width + x] = SIMD2(1 - shade, shade) }
             }
         }
+    }
+}
+
+extension InitialField {
+    /// Every layer's starting field: one for most templates, two for Reaction
+    /// Waves (layer B staggered from layer A).
+    public static func makeLayers(for template: PatternTemplate, width: Int, height: Int,
+                                  using rng: inout some RandomNumberGenerator) -> [Field] {
+        guard template == .reactionWaves else { return [make(for: template, width: width, height: height, using: &rng)] }
+        let plan = WavesLattice.plan(using: &rng)
+        return [WavesLattice.seed(layer: 0, plan: plan, width: width, height: height),
+                WavesLattice.seed(layer: 1, plan: plan, width: width, height: height)]
+    }
+}
+
+/// Reaction Waves' starting lattices: rows of blobs, every other row shifted
+/// half a cell, the whole grid turned by a random angle and scaled. Layer B's
+/// grid is shifted half a cell from layer A's, so its seed lands in A's gaps:
+/// on the same grid it sat where A is strong, in its own lethal zone, and died.
+public enum WavesLattice {
+    public static let scale: ClosedRange<Float> = 2.4...3.6
+    public static let radius: ClosedRange<Float> = 0.17...0.28
+    /// Layer B's grid shift from layer A's, in cells.
+    public static let layerShift: Float = 0.5
+
+    public struct Plan: Sendable {
+        public let angle: Float
+        public let scale: Float
+        public let offset: SIMD2<Float>
+        public let radiusSeed: UInt64
+    }
+
+    public static func plan(using rng: inout some RandomNumberGenerator) -> Plan {
+        Plan(angle: Float.random(in: 0..<(2 * .pi), using: &rng),
+             scale: Float.random(in: scale, using: &rng),
+             offset: SIMD2(Float.random(in: 0..<10, using: &rng), Float.random(in: 0..<10, using: &rng)),
+             radiusSeed: rng.next())
+    }
+
+    /// Lattice coordinates of a point for a layer (0 = A, 1 = B): which cell, and where in it.
+    public static func cellPosition(x: Float, y: Float, width: Int, height: Int, layer: Int, plan: Plan)
+        -> (cell: SIMD2<Float>, inCell: SIMD2<Float>) {
+        var q = SIMD2(x / Float(width) - 0.5, y / Float(height) - 0.5)
+        q.x *= Float(width) / Float(height)
+        let (c, s) = (cos(plan.angle), sin(plan.angle))
+        q = SIMD2(q.x * c - q.y * s, q.x * s + q.y * c)
+        var p = q * plan.scale + plan.offset
+        p.x += 0.5 * p.y.rounded(.down)
+        if layer == 1 { p += SIMD2(repeating: layerShift) }
+        let cell = SIMD2(p.x.rounded(.down), p.y.rounded(.down))
+        return (cell, p - cell)
+    }
+
+    public static func seed(layer: Int, plan: Plan, width: Int, height: Int) -> Field {
+        var field = Field(width: width, height: height)
+        for y in 0..<height {
+            for x in 0..<width {
+                let (cell, inCell) = cellPosition(x: Float(x), y: Float(y), width: width, height: height,
+                                                  layer: layer, plan: plan)
+                // A repeatable radius per cell and layer, from the plan's seed.
+                var cellRng = SplitMix64(seed: plan.radiusSeed
+                    ^ UInt64(bitPattern: Int64(cell.x)) &* 0x9E37_79B9 ^ UInt64(bitPattern: Int64(cell.y)) &* 0x85EB_CA6B
+                    ^ UInt64(layer))
+                let r = Float.random(in: radius, using: &cellRng)
+                let shade = smoothstep(r, r - 0.10, simd_length(inCell - 0.5))
+                if shade > 0 { field.cells[y * width + x] = SIMD2(1 - shade, shade) }
+            }
+        }
+        return field
     }
 }
 

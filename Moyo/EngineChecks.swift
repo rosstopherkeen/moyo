@@ -144,5 +144,10 @@ enum AliveChecks {
             let share = Float(field.count(vAbove: 0.1)) / Float(field.cells.count)
             return (mean < floodLevel && share > 0, "mean V \(mean), \(Int(share * 100))% above 0.1")
         }
+        guard let context = MetalContext.shared,
+              let waves = PatternEngine(context: context, width: 480, height: 300, template: .reactionWaves) else { return }
+        waves.runSteps(2000)
+        let a = waves.readField(layer: 0).count(vAbove: 0.1), b = waves.readField(layer: 1).count(vAbove: 0.1)
+        SelfTest.check("Reaction Waves' layers are both alive after 2000 steps (A \(a), B \(b) cells above 0.1)", a > 0 && b > 0)
     }
 }

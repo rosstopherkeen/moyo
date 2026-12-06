@@ -92,11 +92,11 @@ As the user, I see two layers: a maze that steers a wave layer on top.
 Screens: viewer
 Depends: S-002
 Acceptance:
-- [snap] Both layers are visible and blended.
+- [snap] Layer B shows at three scales, blended; layer A steers it but is not drawn, as in the old screensaver.
 - [unit] Layer B's seed is shifted half a cell from layer A's, so it starts in A's gaps, not in its own lethal zone. *(old fix: layer B died)*
 - [unit] Layer B's feed and kill stay between Chaos (0.026 / 0.051) and Waves (0.014 / 0.045). *(old fix: kill 0.0819 killed it)*
-- [unit] After 2,000 steps both layers are still alive.
-Status: todo
+- [self] After 2,000 steps both layers are still alive.
+Status: done
 
 ### S-008 Pick a palette
 As the user, I pick a Macintosh palette and the pattern recolours at once.

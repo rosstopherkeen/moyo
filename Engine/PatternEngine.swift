@@ -45,8 +45,11 @@ final class PatternEngine {
     private(set) var template: PatternTemplate
     var ramp: ColorRamp = .classic
 
-    private var fields: [any MTLTexture]
-    private var current = 0
+    /// Ping-pong texture pairs, one pair per layer. Layer 1 (Reaction Waves'
+    /// layer B) is made the first time a template needs it.
+    private var layers: [[any MTLTexture]]
+    /// Which texture of each pair holds the latest state.
+    private var current = [0, 0]
     private let mask: any MTLTexture
     /// Steps run since the last start.
     private(set) var stepCount = 0
@@ -66,7 +69,7 @@ final class PatternEngine {
             engineLog.error("Could not allocate \(width)x\(height) field textures")
             return nil
         }
-        fields = [a, b]
+        layers = [[a, b]]
         mask = m
         start(template)
     }
@@ -79,7 +82,10 @@ final class PatternEngine {
 
     func start(_ template: PatternTemplate, using rng: inout some RandomNumberGenerator) {
         self.template = template
-        load(InitialField.make(for: template, width: width, height: height, using: &rng))
+        let fields = InitialField.makeLayers(for: template, width: width, height: height, using: &rng)
+        for (layer, field) in fields.enumerated() { load(field, layer: layer) }
+        stepCount = 0
+        time = 0
         clearMask()
         clockText = nil
         starts += 1
@@ -110,26 +116,32 @@ final class PatternEngine {
         return bytes
     }
 
-    /// Replaces the field (both ping-pong textures) with `field`.
-    func load(_ field: Field) {
+    /// Replaces a layer's field (both ping-pong textures) with `field`.
+    func load(_ field: Field, layer: Int = 0) {
         precondition(field.width == width && field.height == height)
+        if layer >= layers.count {
+            guard let a = Self.makeTexture(context, .rg32Float, width, height),
+                  let b = Self.makeTexture(context, .rg32Float, width, height) else {
+                engineLog.error("Could not allocate a second layer")
+                return
+            }
+            layers.append([a, b])
+        }
         field.cells.withUnsafeBytes { bytes in
-            for texture in fields {
+            for texture in layers[layer] {
                 texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
                                 withBytes: bytes.baseAddress!, bytesPerRow: width * MemoryLayout<SIMD2<Float>>.stride)
             }
         }
-        current = 0
-        stepCount = 0
-        time = 0
+        current[layer] = 0
     }
 
-    /// The field as it stands after the last completed command buffer.
-    func readField() -> Field {
+    /// A layer's field as it stands after the last completed command buffer.
+    func readField(layer: Int = 0) -> Field {
         var field = Field(width: width, height: height)
         field.cells.withUnsafeMutableBytes { bytes in
-            fields[current].getBytes(bytes.baseAddress!, bytesPerRow: width * MemoryLayout<SIMD2<Float>>.stride,
-                                     from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            layers[layer][current[layer]].getBytes(bytes.baseAddress!, bytesPerRow: width * MemoryLayout<SIMD2<Float>>.stride,
+                                                   from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
         return field
     }
@@ -155,18 +167,35 @@ final class PatternEngine {
         }
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
         encoder.setComputePipelineState(context.kernel(kernelName))
-        encoder.setTexture(mask, index: 2)
-        encoder.setBytes(&uniforms, length: MemoryLayout<StepUniforms>.stride, index: 0)
-        let threads = MTLSize(width: width, height: height, depth: 1)
-        let group = MTLSize(width: 16, height: 16, depth: 1)
-        for _ in 0..<count {
-            encoder.setTexture(fields[current], index: 0)
-            encoder.setTexture(fields[1 - current], index: 1)
-            encoder.dispatchThreads(threads, threadsPerThreadgroup: group)
-            current = 1 - current
+        if template == .reactionWaves {
+            // Layer A first, then layer B steered by A's finished state.
+            uniforms.layer = 0
+            encodeLayer(encoder, layer: 0, count: count, uniforms: &uniforms, other: layers[1][current[1]])
+            uniforms.layer = 1
+            (uniforms.feed, uniforms.kill) = ReactionWaves.chaos
+            (uniforms.feed2, uniforms.kill2) = ReactionWaves.waves
+            encodeLayer(encoder, layer: 1, count: count, uniforms: &uniforms, other: layers[0][current[0]])
+        } else {
+            encodeLayer(encoder, layer: 0, count: count, uniforms: &uniforms, other: mask)
         }
         encoder.endEncoding()
         stepCount += count
+    }
+
+    /// Steps one layer `count` times. `other` is bound at index 2: the wall
+    /// mask, or for Reaction Waves the other layer.
+    private func encodeLayer(_ encoder: any MTLComputeCommandEncoder, layer: Int, count: Int,
+                             uniforms: inout StepUniforms, other: any MTLTexture) {
+        encoder.setBytes(&uniforms, length: MemoryLayout<StepUniforms>.stride, index: 0)
+        encoder.setTexture(other, index: 2)
+        let threads = MTLSize(width: width, height: height, depth: 1)
+        let group = MTLSize(width: 16, height: 16, depth: 1)
+        for _ in 0..<count {
+            encoder.setTexture(layers[layer][current[layer]], index: 0)
+            encoder.setTexture(layers[layer][1 - current[layer]], index: 1)
+            encoder.dispatchThreads(threads, threadsPerThreadgroup: group)
+            current[layer] = 1 - current[layer]
+        }
     }
 
     /// The compute kernel in Shaders.metal that steps this template.
@@ -175,7 +204,8 @@ final class PatternEngine {
         case .analogClock: "analogKernel"
         case .tiledWaves: "tiledKernel"
         case .cellularMembrane: "cellularKernel"
-        case .digitalClock, .reactionWaves: "digitalKernel"
+        case .reactionWaves: "wavesKernel"
+        case .digitalClock: "digitalKernel"
         }
     }
 
@@ -204,8 +234,13 @@ final class PatternEngine {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         var uniforms = RampUniforms(ramp)
-        encoder.setRenderPipelineState(context.display(template.recipe.inverted ? "invertedRampFragment" : "rampFragment"))
-        encoder.setFragmentTexture(fields[current], index: 0)
+        if template == .reactionWaves {
+            encoder.setRenderPipelineState(context.display("wavesFragment"))
+            encoder.setFragmentTexture(layers[1][current[1]], index: 0)
+        } else {
+            encoder.setRenderPipelineState(context.display(template.recipe.inverted ? "invertedRampFragment" : "rampFragment"))
+            encoder.setFragmentTexture(layers[0][current[0]], index: 0)
+        }
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RampUniforms>.stride, index: 0)
         encoder.setFragmentSamplerState(context.sampler, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
