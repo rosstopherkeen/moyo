@@ -8,13 +8,22 @@ struct PaletteCommands: Commands {
 
     var body: some Commands {
         CommandGroup(before: .toolbar) {
-            Menu("Palette") {
-                PaletteToggle(palette: .classic, model: model)
-                Section("Macintosh") {
-                    ForEach(PatternPalette.macintosh) { PaletteToggle(palette: $0, model: model) }
-                }
-            }
+            PaletteMenu(model: model)
             Divider()
+        }
+    }
+}
+
+/// The Palette submenu: in View and in the menu bar item.
+struct PaletteMenu: View {
+    var model: AppModel
+
+    var body: some View {
+        Menu("Palette") {
+            PaletteToggle(palette: .classic, model: model)
+            Section("Macintosh") {
+                ForEach(PatternPalette.macintosh) { PaletteToggle(palette: $0, model: model) }
+            }
         }
     }
 }

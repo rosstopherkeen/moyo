@@ -11,6 +11,9 @@ struct MenuBarMenu: View {
     var body: some View {
         Text("\(model.template.title), \(model.palette.title)")
         Divider()
+        TemplateMenu(model: model)
+        PaletteMenu(model: model)
+        Divider()
         Button("Open Moyo") { MoyoWindows.openMain(openWindow) }
             .keyboardShortcut("0")
         Button("Settings…") { MoyoWindows.openSettings(openSettings) }

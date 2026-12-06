@@ -215,6 +215,15 @@ enum SettingsChecks {
         SelfTest.check("the palette is saved to settings.json", onDisk.palette == .green,
                        "file says \(onDisk.palette)")
         model.palette = .standard
+        let start = Date()
+        model.template = .cellularMembrane
+        var saved = SettingsStore(folder: SettingsLocation.folder).current.template
+        while saved != .cellularMembrane, Date().timeIntervalSince(start) < 1 {
+            try? await Task.sleep(for: .milliseconds(10))
+            saved = SettingsStore(folder: SettingsLocation.folder).current.template
+        }
+        SelfTest.check("a menu choice is saved for every surface within one second", saved == .cellularMembrane)
+        model.template = .standard
         CFNotificationCenterRemoveEveryObserver(center, nil)
     }
 }

@@ -7,15 +7,24 @@ struct TemplateCommands: Commands {
 
     var body: some Commands {
         CommandGroup(before: .toolbar) {
-            Menu("Template") {
-                ForEach(Array(PatternTemplate.allCases.enumerated()), id: \.element) { index, template in
-                    Toggle(template.title, isOn: Binding(
-                        get: { model.template == template },
-                        set: { if $0 { model.template = template } }))
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
-                }
-            }
+            TemplateMenu(model: model)
             Divider()
+        }
+    }
+}
+
+/// The Template submenu: in View and in the menu bar item.
+struct TemplateMenu: View {
+    var model: AppModel
+
+    var body: some View {
+        Menu("Template") {
+            ForEach(Array(PatternTemplate.allCases.enumerated()), id: \.element) { index, template in
+                Toggle(template.title, isOn: Binding(
+                    get: { model.template == template },
+                    set: { if $0 { model.template = template } }))
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+            }
         }
     }
 }

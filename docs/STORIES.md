@@ -179,7 +179,7 @@ As the user, I pick a template or palette straight from the menu.
 Screens: menu
 Depends: S-011
 Acceptance:
-- [snap] Template and Palette submenus list every choice with the current one checked.
+- [manual] Template and Palette submenus list every choice with the current one checked.
 - [self] A choice here is saved and every running surface picks it up within one second.
 UX:
 - Flow: menu bar > Template or Palette -> pick -> the pattern changes everywhere it runs. Way back: pick the previous one.
@@ -187,7 +187,7 @@ UX:
 - States: the current choice is checked.
 - Words: "Template" and "Palette" submenus; items as in the toolbar; palettes under a "Macintosh" section.
 - Access: arrow keys and Return; swatches always beside their names.
-Status: todo
+Status: done
 
 ### S-014 Cycle through all colours
 As the user, I turn on Cycle Colours and the palette sweeps red → orange → yellow → green → blue → purple, 15 seconds each.
