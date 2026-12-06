@@ -42,9 +42,15 @@ public enum InitialField {
     public static func make(for template: PatternTemplate, width: Int, height: Int,
                             using rng: inout some RandomNumberGenerator) -> Field {
         var field = Field(width: width, height: height)
-        if template == .analogClock {
+        switch template {
+        case .analogClock:
             seedRing(&field, using: &rng)
             return field
+        case .tiledWaves:
+            Lattice.seed(&field, using: &rng)
+            return field
+        case .digitalClock, .cellularMembrane, .reactionWaves:
+            break
         }
         // A few blobs scattered at random. V = 0 everywhere is an absorbing
         // state, so every start needs some V to grow from.
@@ -74,6 +80,62 @@ public enum InitialField {
                              radius: Int.random(in: 5...8, using: &rng))
         }
     }
+}
+
+/// Tiled Waves' starting lattice: soft round blobs in a grid of cells, with a
+/// random offset and a random radius per cell. V = 0 is an absorbing state, so
+/// a sparsely seeded region dies and never restarts: with a fifth of the cells
+/// empty and small radii, the centre (whose chemistry sits near the edge of
+/// viability) burned out into a permanent hole. So few cells are left empty,
+/// and no blob is small.
+public enum Lattice {
+    public static let cellsAcross = 5
+    /// The share of cells left empty, at most.
+    public static let emptyShare = 0.08
+    /// Blob radius as a share of the cell.
+    public static let radius: ClosedRange<Float> = 0.22...0.32
+
+    /// The cells in the grid, and which of them are empty, for a field.
+    public struct Plan: Sendable {
+        public let columns: Int
+        public let rows: Int
+        public let offset: SIMD2<Float>
+        public let empty: Set<Int>
+        public let radii: [Float]
+    }
+
+    public static func plan(using rng: inout some RandomNumberGenerator) -> Plan {
+        let columns = cellsAcross + 1, rows = cellsAcross + 1   // one more: the offset shifts the grid
+        let count = columns * rows
+        let emptyCount = Int((Double(count) * emptyShare).rounded(.down))
+        let empty = Set((0..<count).shuffled(using: &rng).prefix(emptyCount))
+        let radii = (0..<count).map { _ in Float.random(in: radius, using: &rng) }
+        let offset = SIMD2(Float.random(in: 0..<1, using: &rng), Float.random(in: 0..<1, using: &rng))
+        return Plan(columns: columns, rows: rows, offset: offset, empty: empty, radii: radii)
+    }
+
+    static func seed(_ field: inout Field, using rng: inout some RandomNumberGenerator) {
+        let plan = plan(using: &rng)
+        let scale = Float(cellsAcross)
+        for y in 0..<field.height {
+            for x in 0..<field.width {
+                let p = SIMD2(Float(x) / Float(field.width), Float(y) / Float(field.height)) * scale + plan.offset
+                let cx = Int(p.x), cy = Int(p.y)
+                let index = cy * plan.columns + cx
+                guard !plan.empty.contains(index) else { continue }
+                let r = plan.radii[index]
+                let d = hypot(p.x - Float(cx) - 0.5, p.y - Float(cy) - 0.5)
+                let shade = smoothstep(r, r - 0.10, d)
+                field.cells[y * field.width + x] = SIMD2(1 - shade, shade)
+            }
+        }
+    }
+}
+
+/// GLSL's smoothstep, including the reversed-edge form the seeds use.
+func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
+    let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
+    return t * t * (3 - 2 * t)
 }
 
 /// A small, fast random generator with a fixed seed, so tests are repeatable.

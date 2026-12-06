@@ -29,6 +29,8 @@ struct StepUniforms {
 // Mirrored in PatternEngine.swift: four stops, .rgb colour and .a threshold.
 struct RampUniforms {
     float4 stop[4];
+    float gain;     // inverted ramp only: V is multiplied by this
+    float pad[3];
 };
 
 static uint2 clampCoord(int x, int y, uint W, uint H) {
@@ -132,6 +134,25 @@ kernel void analogKernel(texture2d<float, access::read>  src [[texture(0)]],
 }
 
 // ---------------------------------------------------------------------------
+// Tiled Waves. Feed and kill sweep radially from the centre preset (feed,
+// kill) to the edge preset (feed2, kill2) and drift slowly in time.
+// ---------------------------------------------------------------------------
+
+kernel void tiledKernel(texture2d<float, access::read>  src [[texture(0)]],
+                        texture2d<float, access::write> dst [[texture(1)]],
+                        constant StepUniforms&          u   [[buffer(0)]],
+                        uint2                           gid [[thread_position_in_grid]]) {
+    const uint W = src.get_width(), H = src.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+    float2 p = float2(gid) / float2(W, H);
+    float edge = clamp(length(p - 0.5f) * 2.0f, 0.0f, 1.0f);
+    float feed = mix(u.feed, u.feed2, edge) + cos(u.time * 0.5f) * u.driftFeed;
+    float kill = mix(u.kill, u.kill2, edge) + sin(u.time * 0.5f) * u.driftKill;
+    float2 uv = src.read(gid).rg;
+    dst.write(float4(react(uv, laplacianWide(src, gid, W, H), feed, kill, u), 0, 0), gid);
+}
+
+// ---------------------------------------------------------------------------
 // Display: one oversized triangle covers the screen; V goes through the ramp.
 // ---------------------------------------------------------------------------
 
@@ -164,4 +185,18 @@ fragment float4 rampFragment(VertexOut in [[stage_in]],
                              sampler smp [[sampler(0)]]) {
     float v = field.sample(smp, in.texCoord).g;
     return float4(rampColor(v, ramp.stop[0], ramp.stop[1], ramp.stop[2], ramp.stop[3]), 1);
+}
+
+// The same ramp with its colours swapped end for end and the thresholds left
+// in place, so it runs dark to bright: structures bright, background dark.
+// V is scaled first, so the structures reach the bright end of any palette.
+// A palette keeps its hue (Blue reads black, dark blue, blue, light blue).
+fragment float4 invertedRampFragment(VertexOut in [[stage_in]],
+                                     texture2d<float> field [[texture(0)]],
+                                     constant RampUniforms& ramp [[buffer(0)]],
+                                     sampler smp [[sampler(0)]]) {
+    // Scaled so the structures' peak (gain = top threshold / peak V) reaches the bright end.
+    float v = field.sample(smp, in.texCoord).g * ramp.gain;
+    return float4(rampColor(v, float4(ramp.stop[3].rgb, ramp.stop[0].a), float4(ramp.stop[2].rgb, ramp.stop[1].a),
+                               float4(ramp.stop[1].rgb, ramp.stop[2].a), float4(ramp.stop[0].rgb, ramp.stop[3].a)), 1);
 }

@@ -132,5 +132,10 @@ enum AliveChecks {
             let alive = field.count(vAbove: 0.1)
             return (alive > 0, "\(alive) cells with V above 0.1")
         }
+        run(.tiledWaves) { field in
+            var centre = 0
+            for y in 100..<200 { for x in 160..<320 where field[x, y].y > 0.1 { centre += 1 } }
+            return (centre > 0, "\(centre) live cells in the centre")
+        }
     }
 }

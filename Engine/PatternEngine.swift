@@ -25,10 +25,12 @@ struct StepUniforms {
 /// Mirrors `RampUniforms` in Shaders.metal: four stops, rgb plus threshold.
 struct RampUniforms {
     var stops: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
+    var gain: SIMD4<Float>   // x: the inverted ramp's V scale; yzw padding
 
     init(_ ramp: ColorRamp) {
         let s = ramp.stops.map { SIMD4($0.red, $0.green, $0.blue, $0.threshold) }
         stops = (s[0], s[1], s[2], s[3])
+        gain = SIMD4(ramp.stops[3].threshold / Recipe.invertedPeak, 0, 0, 0)
     }
 }
 
@@ -145,7 +147,8 @@ final class PatternEngine {
     func encodeSteps(_ commandBuffer: any MTLCommandBuffer, count: Int, delta: Float) {
         let recipe = template.recipe
         var uniforms = StepUniforms(delta: delta, time: Float(time), feed: recipe.feed, kill: recipe.kill,
-                                    feed2: recipe.feed2, kill2: recipe.kill2)
+                                    feed2: recipe.feed2, kill2: recipe.kill2,
+                                    driftFeed: recipe.driftFeed, driftKill: recipe.driftKill)
         if template == .analogClock {
             let hands = ClockFace.handAngles(for: Date())
             (uniforms.hourAngle, uniforms.minuteAngle, uniforms.secondAngle) = (hands.hour, hands.minute, hands.second)
@@ -170,7 +173,8 @@ final class PatternEngine {
     private var kernelName: String {
         switch template {
         case .analogClock: "analogKernel"
-        case .digitalClock, .tiledWaves, .cellularMembrane, .reactionWaves: "digitalKernel"
+        case .tiledWaves: "tiledKernel"
+        case .digitalClock, .cellularMembrane, .reactionWaves: "digitalKernel"
         }
     }
 
@@ -197,7 +201,7 @@ final class PatternEngine {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         var uniforms = RampUniforms(ramp)
-        encoder.setRenderPipelineState(context.display("rampFragment"))
+        encoder.setRenderPipelineState(context.display(template.recipe.inverted ? "invertedRampFragment" : "rampFragment"))
         encoder.setFragmentTexture(fields[current], index: 0)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RampUniforms>.stride, index: 0)
         encoder.setFragmentSamplerState(context.sampler, index: 0)

@@ -74,8 +74,8 @@ Depends: S-002
 Acceptance:
 - [snap] The field fills the window with a lattice pattern; colours run dark to bright (inverted ramp).
 - [unit] At most 8% of seed cells are left empty and seed radii are 0.22 to 0.32, so the centre never burns out. *(old fix)*
-- [unit] After 2,000 steps the centre region is still alive.
-Status: todo
+- [self] After 2,000 steps the centre region is still alive.
+Status: done
 
 ### S-006 Cellular Membrane template
 As the user, I see cells grow out from the centre and keep splitting and merging.

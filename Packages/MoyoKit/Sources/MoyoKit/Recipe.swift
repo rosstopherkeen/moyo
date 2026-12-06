@@ -5,18 +5,41 @@ public struct Recipe: Sendable, Equatable {
     /// The Laplacian a kernel uses.
     public enum Stencil: Sendable { case wide, fourNeighbour }
 
-    /// Feed and kill in open space.
+    /// Feed and kill in open space (or at the centre, or for the first layer).
     public var feed: Float
     public var kill: Float
     /// A second preset the template blends towards (near the hands, at the
     /// edge, or where another layer is strong). Same as feed and kill if none.
     public var feed2: Float
     public var kill2: Float
+    /// How far feed and kill drift over time, so the field keeps changing.
+    public var driftFeed: Float
+    public var driftKill: Float
     /// Simulation steps per displayed frame. More steps, faster growth.
     public var stepsPerFrame: Int
     public var stencil: Stencil
     /// True when the ramp runs dark to bright (structures bright, background dark).
     public var inverted: Bool
+
+    /// The highest V these templates' structures reach (Holes and Mazes peak
+    /// near 0.35). An inverted ramp scales V by `rampTop / invertedPeak`, so
+    /// the structures reach the bright end: with Classic's stops (bright only
+    /// above 0.4) the unscaled field drew solid black.
+    public static let invertedPeak: Float = 0.35
+
+    public init(feed: Float, kill: Float, feed2: Float? = nil, kill2: Float? = nil,
+                driftFeed: Float = 0, driftKill: Float = 0,
+                stepsPerFrame: Int, stencil: Stencil = .wide, inverted: Bool = false) {
+        self.feed = feed
+        self.kill = kill
+        self.feed2 = feed2 ?? feed
+        self.kill2 = kill2 ?? kill
+        self.driftFeed = driftFeed
+        self.driftKill = driftKill
+        self.stepsPerFrame = stepsPerFrame
+        self.stencil = stencil
+        self.inverted = inverted
+    }
 }
 
 extension PatternTemplate {
@@ -24,14 +47,18 @@ extension PatternTemplate {
         switch self {
         // "Default" preset: a clean flowing labyrinth behind the clock. Four steps
         // per frame (not eight) keep it a calm background.
-        case .digitalClock, .tiledWaves, .cellularMembrane, .reactionWaves:
-            Recipe(feed: 0.037, kill: 0.060, feed2: 0.037, kill2: 0.060,
-                   stepsPerFrame: 4, stencil: .wide, inverted: false)
+        case .digitalClock, .cellularMembrane, .reactionWaves:
+            Recipe(feed: 0.037, kill: 0.060, stepsPerFrame: 4)
         // "Default" in open space, shifting to "Moving spots" (0.014 / 0.054)
         // near the hands, so the clock reads as a calmer zone.
         case .analogClock:
-            Recipe(feed: 0.037, kill: 0.060, feed2: 0.014, kill2: 0.054,
-                   stepsPerFrame: 24, stencil: .wide, inverted: false)
+            Recipe(feed: 0.037, kill: 0.060, feed2: 0.014, kill2: 0.054, stepsPerFrame: 24)
+        // "Holes" (0.039 / 0.058) at the centre sweeping out to "Mazes"
+        // (0.029 / 0.057) at the edge, drifting slowly so the lattice keeps
+        // reorganising. Inverted: structures bright, background dark.
+        case .tiledWaves:
+            Recipe(feed: 0.039, kill: 0.058, feed2: 0.029, kill2: 0.057,
+                   driftFeed: 0.003, driftKill: 0.002, stepsPerFrame: 11, inverted: true)
         }
     }
 }
