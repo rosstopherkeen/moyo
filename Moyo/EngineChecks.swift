@@ -116,6 +116,8 @@ enum ClockChecks {
 /// S-004 to S-007: each template's field is still alive after a long run.
 @MainActor
 enum AliveChecks {
+    /// Mean V of a field that has flooded solid (Holes fills to about 0.25 everywhere).
+    static let floodLevel: Float = 0.2
     static func run(_ template: PatternTemplate, steps: Int = 2000, check: (Field) -> (Bool, String)) {
         guard let context = MetalContext.shared,
               let engine = PatternEngine(context: context, width: 480, height: 300, template: template) else {
@@ -124,7 +126,7 @@ enum AliveChecks {
         }
         engine.runSteps(steps)
         let (ok, detail) = check(engine.readField())
-        SelfTest.check("\(template.title) is still alive after \(steps) steps", ok, detail)
+        SelfTest.check("\(template.title) is still alive after \(steps) steps (\(detail))", ok)
     }
 
     static func run() {
@@ -136,6 +138,11 @@ enum AliveChecks {
             var centre = 0
             for y in 100..<200 { for x in 160..<320 where field[x, y].y > 0.1 { centre += 1 } }
             return (centre > 0, "\(centre) live cells in the centre")
+        }
+        run(.cellularMembrane, steps: 5000) { field in
+            let mean = field.cells.reduce(0) { $0 + $1.y } / Float(field.cells.count)
+            let share = Float(field.count(vAbove: 0.1)) / Float(field.cells.count)
+            return (mean < floodLevel && share > 0, "mean V \(mean), \(Int(share * 100))% above 0.1")
         }
     }
 }

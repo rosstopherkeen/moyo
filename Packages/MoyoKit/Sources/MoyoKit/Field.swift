@@ -49,7 +49,10 @@ public enum InitialField {
         case .tiledWaves:
             Lattice.seed(&field, using: &rng)
             return field
-        case .digitalClock, .cellularMembrane, .reactionWaves:
+        case .cellularMembrane:
+            seedBlob(&field, using: &rng)
+            return field
+        case .digitalClock, .reactionWaves:
             break
         }
         // A few blobs scattered at random. V = 0 everywhere is an absorbing
@@ -78,6 +81,28 @@ public enum InitialField {
             field.seedSquare(cx: field.width / 2 + Int(cos(angle) * radius),
                              cy: field.height / 2 - Int(sin(angle) * radius),
                              radius: Int.random(in: 5...8, using: &rng))
+        }
+    }
+}
+
+extension InitialField {
+    /// Cellular Membrane grows out of one blob near the centre, moved and
+    /// resized a little each start. Sizes are shares of the field's height.
+    public static let blobOffset: Float = 0.05
+    public static let blobRadius: ClosedRange<Float> = 0.035...0.055
+
+    static func seedBlob(_ field: inout Field, using rng: inout some RandomNumberGenerator) {
+        let centre = SIMD2<Float>(0.5 + Float.random(in: -blobOffset...blobOffset, using: &rng),
+                                  0.5 + Float.random(in: -blobOffset...blobOffset, using: &rng))
+        let radius = Float.random(in: blobRadius, using: &rng)
+        let aspect = Float(field.width) / Float(field.height)
+        for y in 0..<field.height {
+            for x in 0..<field.width {
+                let px = (Float(x) / Float(field.width) - centre.x) * aspect
+                let py = Float(y) / Float(field.height) - centre.y
+                let shade = smoothstep(radius, radius * 0.6, hypot(px, py))
+                if shade > 0 { field.cells[y * field.width + x] = SIMD2(1 - shade, shade) }
+            }
         }
     }
 }

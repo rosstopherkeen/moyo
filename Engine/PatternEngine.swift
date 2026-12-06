@@ -174,7 +174,8 @@ final class PatternEngine {
         switch template {
         case .analogClock: "analogKernel"
         case .tiledWaves: "tiledKernel"
-        case .digitalClock, .cellularMembrane, .reactionWaves: "digitalKernel"
+        case .cellularMembrane: "cellularKernel"
+        case .digitalClock, .reactionWaves: "digitalKernel"
         }
     }
 
@@ -185,6 +186,8 @@ final class PatternEngine {
         while left > 0 {
             let batch = min(left, 64)
             encodeSteps(commandBuffer, count: batch, delta: delta)
+            // Pattern time moves on as it would at 60 frames a second.
+            time += Double(batch) / Double(template.recipe.stepsPerFrame * 60)
             left -= batch
         }
         commandBuffer.commit()

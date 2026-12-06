@@ -153,6 +153,27 @@ kernel void tiledKernel(texture2d<float, access::read>  src [[texture(0)]],
 }
 
 // ---------------------------------------------------------------------------
+// Cellular Membrane. Holes, with feed drifting only down and kill only up
+// (driftFeed, driftKill), and a phase that varies across the screen so
+// neighbouring regions sit at different points of the cycle. Mirrors
+// CellularDrift in MoyoKit.
+// ---------------------------------------------------------------------------
+
+kernel void cellularKernel(texture2d<float, access::read>  src [[texture(0)]],
+                           texture2d<float, access::write> dst [[texture(1)]],
+                           constant StepUniforms&          u   [[buffer(0)]],
+                           uint2                           gid [[thread_position_in_grid]]) {
+    const uint W = src.get_width(), H = src.get_height();
+    if (gid.x >= W || gid.y >= H) return;
+    float2 p = float2(gid) / float2(W, H);
+    float phase = u.time * 0.5f + (p.x + p.y * 0.7f) * 3.0f;
+    float feed = u.feed - (0.5f + 0.5f * cos(phase)) * u.driftFeed;
+    float kill = u.kill + (0.5f + 0.5f * sin(phase)) * u.driftKill;
+    float2 uv = src.read(gid).rg;
+    dst.write(float4(react(uv, laplacianWide(src, gid, W, H), feed, kill, u), 0, 0), gid);
+}
+
+// ---------------------------------------------------------------------------
 // Display: one oversized triangle covers the screen; V goes through the ramp.
 // ---------------------------------------------------------------------------
 

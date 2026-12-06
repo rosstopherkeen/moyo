@@ -84,8 +84,8 @@ Depends: S-002
 Acceptance:
 - [snap] One off-centre blob grows outward; colours are inverted like Tiled Waves.
 - [unit] Feed only drifts down and kill only drifts up from the Holes preset, with a phase that varies across the screen, so the field never floods solid. *(old fix)*
-- [unit] After 5,000 steps the mean V stays below the flood level.
-Status: todo
+- [self] After 5,000 steps the mean V stays below the flood level (0.2; a flooded Holes field sits near 0.24).
+Status: done
 
 ### S-007 Reaction Waves template
 As the user, I see two layers: a maze that steers a wave layer on top.

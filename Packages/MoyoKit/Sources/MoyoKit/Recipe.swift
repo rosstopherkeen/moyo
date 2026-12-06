@@ -1,3 +1,5 @@
+import Foundation
+
 /// How a template runs: its chemistry, how many steps per frame, which
 /// Laplacian stencil, and which way its colour ramp reads. The engine copies
 /// these into the shader uniforms, so they are the values that run.
@@ -47,7 +49,7 @@ extension PatternTemplate {
         switch self {
         // "Default" preset: a clean flowing labyrinth behind the clock. Four steps
         // per frame (not eight) keep it a calm background.
-        case .digitalClock, .cellularMembrane, .reactionWaves:
+        case .digitalClock, .reactionWaves:
             Recipe(feed: 0.037, kill: 0.060, stepsPerFrame: 4)
         // "Default" in open space, shifting to "Moving spots" (0.014 / 0.054)
         // near the hands, so the clock reads as a calmer zone.
@@ -59,6 +61,28 @@ extension PatternTemplate {
         case .tiledWaves:
             Recipe(feed: 0.039, kill: 0.058, feed2: 0.029, kill2: 0.057,
                    driftFeed: 0.003, driftKill: 0.002, stepsPerFrame: 11, inverted: true)
+        // "Holes" with a one-sided drift: feed only moves down and kill only
+        // up, towards the sparser side, with a phase that varies across the
+        // screen. A symmetric, uniform drift pushed the whole field past the
+        // point where V fills everywhere, a state it never leaves.
+        case .cellularMembrane:
+            Recipe(feed: 0.039, kill: 0.058, driftFeed: 0.0020, driftKill: 0.0015,
+                   stepsPerFrame: 11, inverted: true)
         }
+    }
+}
+
+/// Cellular Membrane's drift, as the shader runs it (Shaders.metal, cellularKernel).
+public enum CellularDrift {
+    /// The phase at a point (0...1 across the field) and time in seconds.
+    public static func phase(x: Float, y: Float, time: Float) -> Float {
+        time * 0.5 + (x + y * 0.7) * 3
+    }
+
+    /// Feed and kill at a phase: never above the preset's feed, never below its kill.
+    public static func chemistry(at phase: Float, recipe: Recipe = PatternTemplate.cellularMembrane.recipe)
+        -> (feed: Float, kill: Float) {
+        (recipe.feed - (0.5 + 0.5 * cos(phase)) * recipe.driftFeed,
+         recipe.kill + (0.5 + 0.5 * sin(phase)) * recipe.driftKill)
     }
 }
