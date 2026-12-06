@@ -151,3 +151,26 @@ enum AliveChecks {
         SelfTest.check("Reaction Waves' layers are both alive after 2000 steps (A \(a), B \(b) cells above 0.1)", a > 0 && b > 0)
     }
 }
+
+/// S-008: a new palette recolours the next frame and leaves the field running.
+@MainActor
+enum PaletteChecks {
+    static func run(model: AppModel) async {
+        guard let view = EngineChecks.patternView(), let engine = view.engine else {
+            SelfTest.check("changing the palette recolours the pattern", false, "no pattern view")
+            return
+        }
+        // Let any template change still on its way land first.
+        for _ in 0..<200 where engine.template != model.template {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        let starts = engine.starts, steps = engine.stepCount
+        model.palette = .blue
+        for _ in 0..<200 where engine.ramp != PatternPalette.blue.ramp {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        SelfTest.check("changing the palette recolours without restarting the field",
+                       engine.ramp == PatternPalette.blue.ramp && engine.starts == starts && engine.stepCount >= steps)
+        model.palette = .standard
+    }
+}

@@ -32,6 +32,7 @@ enum SelfTest {
             check("the build is Apple Silicon", isAppleSilicon())
             await EngineChecks.run(model: model)
             await SwitchChecks.run(model: model)
+            await PaletteChecks.run(model: model)
             ClockChecks.run()
             AliveChecks.run()
 

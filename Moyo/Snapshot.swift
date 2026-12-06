@@ -22,6 +22,8 @@ enum Snapshot {
         }
         // APP_TEMPLATE=<raw value> shows another template, e.g. analogClock.
         if let raw = env["APP_TEMPLATE"], let template = PatternTemplate(rawValue: raw) { model.template = template }
+        // APP_PALETTE=<raw value> shows another palette, e.g. blue.
+        if let raw = env["APP_PALETTE"], let palette = PatternPalette(rawValue: raw) { model.palette = palette }
         let only = env["APP_SNAPSHOT_PAGES"].map { Set($0.split(separator: ",").map(String.init)) }
         Task {
             // A sleeping display gives screencapture nothing. Declaring user

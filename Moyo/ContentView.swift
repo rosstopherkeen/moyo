@@ -12,10 +12,10 @@ struct ContentView: View {
                 PatternUnavailable()
             } else {
                 // Below the toolbar at rest (docs/DESIGN.md); full screen hides the toolbar.
-                PatternCanvas(model: model, ramp: .classic)
+                PatternCanvas(model: model, ramp: model.palette.ramp)
                     .accessibilityElement()
                     .accessibilityAddTraits(.isImage)
-                    .accessibilityLabel("Pattern: \(model.template.title), Classic palette")
+                    .accessibilityLabel("Pattern: \(model.template.title), \(model.palette.title) palette")
             }
         }
         .navigationTitle(model.template.title)
@@ -23,8 +23,9 @@ struct ContentView: View {
         // break the 15-character title rule. See docs/DESIGN.md.
         .toolbar(removing: .title)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItemGroup(placement: .principal) {
                 TemplatePicker(model: model)
+                PalettePicker(model: model)
             }
         }
         .task {

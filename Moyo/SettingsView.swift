@@ -1,3 +1,4 @@
+import MoyoKit
 import SwiftUI
 
 /// The Settings window (Command-Comma). One tab per topic from the brief,
@@ -20,9 +21,16 @@ struct SettingsView: View {
 
     private func page(_ tab: SettingsTab) -> some View {
         Form {
-            Section {
-                Text(tab.placeholder)
-                    .foregroundStyle(.secondary)
+            switch tab {
+            case .look:
+                Section {
+                    PalettePicker(model: model)
+                }
+            default:
+                Section {
+                    Text(tab.placeholder)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
@@ -60,7 +68,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// What the tab will hold, until its stories are built.
     var placeholder: String {
         switch self {
-        case .look: "Palette, Cycle Colours and the clock (S-008, S-014, S-015)."
+        case .look: "Cycle Colours and the clock (S-014, S-015)."
         case .displays: "Live Wallpaper and a template for each display (S-024, S-025)."
         case .screensaver: "Use as Screensaver, Classic Screensaver, idle time and hot corners (S-018 to S-022)."
         case .power: "Pause rules (S-027 to S-030)."

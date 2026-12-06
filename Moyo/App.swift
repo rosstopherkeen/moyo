@@ -28,6 +28,7 @@ struct MoyoApp: App {
         .commands {
             ToolbarCommands()
             TemplateCommands(model: model)
+            PaletteCommands(model: model)
         }
 
         Settings {
@@ -77,6 +78,9 @@ enum SettingsLocation {
 final class AppModel {
     /// The template shown in the Moyo window. Picking it comes with S-002.
     var template: PatternTemplate = .standard
+
+    /// The colours the pattern is drawn in.
+    var palette: PatternPalette = .standard
 
     /// The page the Moyo window shows. Only snapshot mode changes it.
     var page: WindowPage = .viewer

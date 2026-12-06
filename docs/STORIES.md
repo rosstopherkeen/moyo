@@ -112,7 +112,7 @@ UX:
 - States: the current palette has a checkmark. No empty or error state.
 - Words: menu title "Palette"; items Classic, Red, Orange, Yellow, Green, Blue, Purple, Gray, Dark Gray, Spectrum under a "Macintosh" section; tooltip "Choose the pattern's colours".
 - Access: each swatch is paired with its name, so meaning never rests on colour alone; VoiceOver "Palette, Classic, pop-up button".
-Status: todo
+Status: done
 
 ### S-009 View full screen
 As the user, I press Control-Command-F and the pattern fills the screen.
